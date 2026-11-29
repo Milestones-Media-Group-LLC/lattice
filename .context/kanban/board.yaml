@@ -1,0 +1,59 @@
+version: 1
+board_id: lattice
+last_updated: "2026-11-28"
+states:
+  - BACKLOG
+  - READY
+  - IN_PROGRESS
+  - REVIEW
+  - DONE
+  - BLOCKED
+wip_limits:
+  IN_PROGRESS: 3
+tasks:
+  - id: LAT-001
+    title: Milestone 1 — Core Rust workspace, 7 tree-sitter AST extractors, Louvain clustering, reports, and stdio MCP server
+    status: DONE
+    owner: primary_agent
+    depends_on: []
+    scope:
+      - Cargo.toml
+      - Taskfile.yml
+      - crates/lattice-core/src/lib.rs
+      - crates/lattice-extract/src/lib.rs
+      - crates/lattice-extract/src/ast.rs
+      - crates/lattice-extract/src/docs.rs
+      - crates/lattice-graph/src/lib.rs
+      - crates/lattice-report/src/lib.rs
+      - crates/lattice-mcp/src/lib.rs
+      - crates/lattice-cli/src/main.rs
+      - .context/index.md
+    acceptance_criteria:
+      - Parallel rayon AST extraction for Rust, Dart, Go, Python, TS/JS, and Protobuf plus Markdown/YAML/JSON with SHA-256 cache
+      - Cross-file reference resolution tagging every edge EXTRACTED, INFERRED, or AMBIGUOUS
+      - Louvain community detection, god nodes, surprising cross-community bridges, import cycles, callers/callees, shortest path, and reverse-BFS impact analysis
+      - Graphify-compatible graph.json, GRAPH_REPORT.md, and zero-CDN interactive graph.html
+      - Native stdio JSON-RPC 2.0 MCP server with 11 typed tools
+    verification:
+      - working_directory: "."
+        command: "task check"
+        result: "pass (fmt, workspace tests with -D warnings, verify:context, dogfood build)"
+    blockers: []
+
+  - id: LAT-002
+    title: Milestone 2 — Incremental watch mode, graph diff, Obsidian/GraphML/Cypher exporters, and SCIP/cross-repo federation
+    status: BACKLOG
+    owner: unassigned
+    depends_on:
+      - LAT-001
+    scope:
+      - crates/lattice-graph/src/lib.rs
+      - crates/lattice-report/src/lib.rs
+      - crates/lattice-cli/src/main.rs
+    acceptance_criteria:
+      - Add `lattice diff <old> <new>` and `lattice watch` incremental file watcher
+      - Add Obsidian vault, GraphML, and Cypher exporters
+      - Support multi-repo federation indexing across the entire Milestones monorepo
+    verification: []
+    blockers: []
+    next_action: "Design incremental graph diff and multi-repo federation index schema."

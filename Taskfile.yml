@@ -1,0 +1,69 @@
+# yaml-language-server: $schema=https://taskfile.dev/schema.json
+version: "3"
+
+vars:
+  LATTICE_ROOT: "{{.TASKFILE_DIR}}"
+  BIN_DIR: "{{.LATTICE_ROOT}}/bin"
+  LATTICE_BIN: "{{.BIN_DIR}}/lattice"
+
+tasks:
+  default:
+    desc: List available Lattice tasks
+    cmds:
+      - task --list
+    silent: true
+
+  build:
+    desc: Build release `lattice` binary into bin/lattice
+    dir: "{{.LATTICE_ROOT}}"
+    cmds:
+      - mkdir -p "{{.BIN_DIR}}"
+      - cargo build --release --bin lattice
+      - cp "{{.LATTICE_ROOT}}/target/release/lattice" "{{.LATTICE_BIN}}"
+
+  test:
+    desc: Run all Rust workspace tests with warnings denied
+    dir: "{{.LATTICE_ROOT}}"
+    cmds:
+      - RUSTFLAGS="-D warnings" cargo test --workspace
+
+  fmt:
+    desc: Verify Rust formatting across the workspace
+    dir: "{{.LATTICE_ROOT}}"
+    cmds:
+      - cargo fmt --all -- --check
+
+  verify:context:
+    desc: Validate .context/ YAML files, repository path references, and Markdown links
+    deps: [build]
+    dir: "{{.LATTICE_ROOT}}"
+    cmds:
+      - '"{{.LATTICE_BIN}}" verify-context --root "{{.LATTICE_ROOT}}"'
+
+  dogfood:
+    desc: Build a knowledge graph of Lattice itself into .lattice/
+    deps: [build]
+    dir: "{{.LATTICE_ROOT}}"
+    cmds:
+      - '"{{.LATTICE_BIN}}" build "{{.LATTICE_ROOT}}" --out "{{.LATTICE_ROOT}}/.lattice" --html'
+
+  mcp:
+    desc: Run the native stdio JSON-RPC 2.0 MCP server
+    deps: [build]
+    dir: "{{.LATTICE_ROOT}}"
+    cmds:
+      - '"{{.LATTICE_BIN}}" mcp --root "{{.LATTICE_ROOT}}" {{.CLI_ARGS}}'
+
+  check:
+    desc: Run formatting, workspace tests, context validation, and self-graph dogfood check
+    cmds:
+      - task: fmt
+      - task: test
+      - task: verify:context
+      - task: dogfood
+
+  clean:
+    desc: Remove build artifacts and generated local graphs
+    dir: "{{.LATTICE_ROOT}}"
+    cmds:
+      - rm -rf "{{.BIN_DIR}}" "{{.LATTICE_ROOT}}/target" "{{.LATTICE_ROOT}}/.lattice"

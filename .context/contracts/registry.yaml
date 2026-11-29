@@ -1,0 +1,53 @@
+version: 1
+path_base: repository_root
+contracts:
+  - id: graph_ir_schema
+    authority:
+      - .context/standards/invariants.md
+      - crates/lattice-core/src/lib.rs
+    implementation:
+      - crates/lattice-core/src/lib.rs
+    consumers: [lattice_extract, lattice_graph, lattice_report, lattice_mcp, lattice_cli]
+    verification:
+      - crates/lattice-core/src/lib.rs
+
+  - id: extractor_pipeline
+    authority:
+      - crates/lattice-extract/src/lib.rs
+      - crates/lattice-extract/src/ast.rs
+      - crates/lattice-extract/src/docs.rs
+    implementation:
+      - crates/lattice-extract/src/lib.rs
+      - crates/lattice-extract/src/ast.rs
+      - crates/lattice-extract/src/docs.rs
+    consumers: [lattice_graph, lattice_mcp, lattice_cli]
+    verification:
+      - crates/lattice-extract/src/lib.rs
+
+  - id: query_and_clustering
+    authority:
+      - crates/lattice-graph/src/lib.rs
+    implementation:
+      - crates/lattice-graph/src/lib.rs
+    consumers: [lattice_report, lattice_mcp, lattice_cli]
+    verification:
+      - crates/lattice-graph/src/lib.rs
+
+  - id: report_exports
+    authority:
+      - crates/lattice-report/src/lib.rs
+    implementation:
+      - crates/lattice-report/src/lib.rs
+    consumers: [lattice_mcp, lattice_cli]
+    verification:
+      - crates/lattice-report/src/lib.rs
+
+  - id: mcp_stdio_protocol
+    authority:
+      - crates/lattice-mcp/src/lib.rs
+    implementation:
+      - crates/lattice-mcp/src/lib.rs
+      - crates/lattice-cli/src/main.rs
+    consumers: [lattice_cli]
+    verification:
+      - crates/lattice-mcp/src/lib.rs

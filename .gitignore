@@ -1,0 +1,8 @@
+/target/
+/bin/
+/.lattice/
+/graphify-out/
+/.scratch/
+/.task/
+*.swp
+.DS_Store
