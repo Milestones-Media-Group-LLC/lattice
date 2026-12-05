@@ -47,7 +47,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          git fetch origin main --tags --force
+          git fetch origin main:refs/remotes/origin/main integration:refs/remotes/origin/integration --tags --force
           rc_input="${RC_INPUT:-latest}"
           kv="$(python3 scripts/release_version.py resolve-rc "$rc_input" --main-ref origin/main)"
           rc_tag=""
@@ -63,11 +63,32 @@ jobs:
 
           [[ -n "$rc_tag" && -n "$version" && -n "$sha" ]]
 
-          count="$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/hardening.yml/runs" \
-            -f branch=main -f event=push -f head_sha="$sha" -f status=completed \
-            --jq '[.workflow_runs[] | select(.conclusion == "success")] | length')"
-          if [[ ! "$count" =~ ^[1-9][0-9]*$ ]]; then
-            echo "error: commit $sha has no successful push hardening run on main" >&2
+          has_hardening_success() {
+            local branch="$1"
+            local target_sha="$2"
+            local cnt
+            cnt="$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/hardening.yml/runs" \
+              -f branch="$branch" -f event=push -f head_sha="$target_sha" -f status=completed \
+              --jq '[.workflow_runs[] | select(.conclusion == "success")] | length' 2>/dev/null || echo 0)"
+            [[ "$cnt" =~ ^[1-9][0-9]*$ ]]
+          }
+
+          certified="false"
+          if has_hardening_success main "$sha"; then
+            certified="true"
+          elif has_hardening_success integration "$sha"; then
+            certified="true"
+          else
+            p2="$(git rev-parse "${sha}^2" 2>/dev/null || true)"
+            if [[ -n "$p2" ]] && [[ "$(git rev-parse "${sha}^{tree}")" == "$(git rev-parse "${p2}^{tree}")" ]]; then
+              if has_hardening_success integration "$p2"; then
+                certified="true"
+              fi
+            fi
+          fi
+
+          if [[ "$certified" != "true" ]]; then
+            echo "error: commit $sha (nor an identical-tree integration parent) has a successful push hardening run" >&2
             exit 1
           fi
 
