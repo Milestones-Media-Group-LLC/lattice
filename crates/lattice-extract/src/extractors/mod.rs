@@ -28,6 +28,7 @@ pub mod manifest;
 #[cfg(feature = "corpus-scip")]
 pub mod scip;
 
+#[cfg(feature = "plugin-subprocess")]
 pub mod subprocess;
 
 use std::path::Path;

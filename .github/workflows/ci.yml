@@ -50,7 +50,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        feature: [lang-rust, docs-md, corpus-scip, corpus-manifests, corpus-git]
+        feature:
+          - lang-rust
+          - docs-md
+          - corpus-scip
+          - corpus-manifests
+          - corpus-git
+          - ast-core
+          - plugin-subprocess
+          - lang-rust,lang-python,lang-js-ts,docs-md
     env:
       RUSTFLAGS: -D warnings
     steps:

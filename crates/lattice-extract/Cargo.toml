@@ -18,6 +18,7 @@ docs-json = []
 corpus-scip = []
 corpus-manifests = []
 corpus-git = []
+plugin-subprocess = []
 default = [
     "lang-rust",
     "lang-dart",
@@ -31,6 +32,7 @@ default = [
     "corpus-scip",
     "corpus-manifests",
     "corpus-git",
+    "plugin-subprocess",
 ]
 
 [dependencies]
