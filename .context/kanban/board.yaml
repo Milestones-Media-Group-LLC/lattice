@@ -1,6 +1,6 @@
 version: 1
 board_id: lattice
-last_updated: "2026-11-28"
+last_updated: "2026-12-05"
 states:
   - BACKLOG
   - READY
@@ -21,8 +21,7 @@ tasks:
       - Taskfile.yml
       - crates/lattice-core/src/lib.rs
       - crates/lattice-extract/src/lib.rs
-      - crates/lattice-extract/src/ast.rs
-      - crates/lattice-extract/src/docs.rs
+      - crates/lattice-extract/src/extractors/mod.rs
       - crates/lattice-graph/src/lib.rs
       - crates/lattice-report/src/lib.rs
       - crates/lattice-mcp/src/lib.rs
@@ -41,19 +40,287 @@ tasks:
     blockers: []
 
   - id: LAT-002
-    title: Milestone 2 — Incremental watch mode, graph diff, Obsidian/GraphML/Cypher exporters, and SCIP/cross-repo federation
-    status: BACKLOG
-    owner: unassigned
+    title: Nano-Service, Strategy/Registry & MFE Shell Architecture (lattice-core service contracts, feature-gated extractors, GraphPipeline presets, ExporterRegistry Obsidian/GraphML/Cypher/Mermaid & MFE graph.html, pure McpServer, lattice-app host shell)
+    status: DONE
+    owner: primary_agent
     depends_on:
       - LAT-001
     scope:
+      - Cargo.toml
+      - README.md
+      - docs/designs/nano-service-architecture.md
+      - crates/lattice-core/src/lib.rs
+      - crates/lattice-core/src/service.rs
+      - crates/lattice-extract/Cargo.toml
+      - crates/lattice-extract/src/lib.rs
+      - crates/lattice-extract/src/extractors/mod.rs
+      - crates/lattice-extract/src/extractors/subprocess.rs
       - crates/lattice-graph/src/lib.rs
+      - crates/lattice-graph/src/pipeline.rs
+      - crates/lattice-graph/src/resolvers.rs
+      - crates/lattice-graph/src/clustering.rs
+      - crates/lattice-graph/src/passes.rs
+      - crates/lattice-graph/src/diff.rs
       - crates/lattice-report/src/lib.rs
+      - crates/lattice-report/src/registry.rs
+      - crates/lattice-report/src/exporters/html.rs
+      - crates/lattice-report/src/exporters/obsidian.rs
+      - crates/lattice-report/src/exporters/graphml.rs
+      - crates/lattice-report/src/exporters/cypher.rs
+      - crates/lattice-report/src/exporters/mermaid.rs
+      - crates/lattice-mcp/src/lib.rs
+      - crates/lattice-app/Cargo.toml
+      - crates/lattice-app/src/lib.rs
+      - crates/lattice-app/src/mcp_modules.rs
+      - crates/lattice-app/src/verify_context.rs
       - crates/lattice-cli/src/main.rs
+      - .context/index.md
+      - .context/standards/invariants.md
+      - .context/system/platform-overview.md
+      - .context/system/verification.md
+      - .context/orchestration/agent-matrix.md
+      - .context/graph/knowledge_graph.yaml
+      - .context/contracts/registry.yaml
+      - .context/kanban/board.yaml
     acceptance_criteria:
-      - Add `lattice diff <old> <new>` and `lattice watch` incremental file watcher
-      - Add Obsidian vault, GraphML, and Cypher exporters
-      - Support multi-repo federation indexing across the entire Milestones monorepo
-    verification: []
+      - L0 lattice-core ServiceDescriptor/ServiceRegistry/ServiceBoundary and versioned ExtractionCache keys (INV-07, INV-08)
+      - Strict L1 sibling isolation across lattice-extract, lattice-graph, lattice-report, and lattice-mcp (INV-04)
+      - Feature-gated ExtractorRegistry (lang-*, docs-*) plus SubprocessExtractor escape hatch
+      - Composable GraphPipeline presets (default, fast, federated, scip) with pluggable RefResolver, ClusteringStrategy, AnalysisPass, and DefaultDiffStrategy
+      - Zero-I/O ExporterRegistry with 7 formats (json, markdown, html, obsidian, graphml, cypher, mermaid) and Shadow-DOM MFE graph.html (LatticeBus + 4 panels + .fault-boundary)
+      - Pure McpServer router in lattice-mcp composed with 5 McpToolModules (15 tools) and CachedGraphHost inside L2 lattice-app
+    verification:
+      - working_directory: "."
+        command: "RUSTFLAGS=\"-D warnings\" cargo test --workspace"
+        result: "pass (all 7 workspace crates compiled and tested with warnings denied)"
+      - working_directory: "."
+        command: "RUSTFLAGS=\"-D warnings\" cargo test -p lattice-extract --no-default-features --features lang-rust && RUSTFLAGS=\"-D warnings\" cargo test -p lattice-extract --no-default-features --features docs-md"
+        result: "pass (feature-isolated extractor builds and tests verified)"
+      - working_directory: "."
+        command: "cargo run --bin lattice -- verify-context --root ."
+        result: "pass (YAML paths, repository references, and Markdown links verified)"
     blockers: []
-    next_action: "Design incremental graph diff and multi-repo federation index schema."
+
+  - id: LAT-003
+    title: Milestone 2 Remaining — Incremental watch mode, SCIP binary indexer, and multi-repo monorepo federation
+    status: DONE
+    owner: primary_agent
+    depends_on:
+      - LAT-002
+    scope:
+      - README.md
+      - docs/designs/nano-service-architecture.md
+      - crates/lattice-extract/Cargo.toml
+      - crates/lattice-extract/src/lib.rs
+      - crates/lattice-extract/src/extractors/mod.rs
+      - crates/lattice-extract/src/extractors/scip.rs
+      - crates/lattice-graph/src/resolvers.rs
+      - crates/lattice-graph/src/index.rs
+      - crates/lattice-app/src/lib.rs
+      - crates/lattice-app/src/federation.rs
+      - crates/lattice-app/src/watch.rs
+      - crates/lattice-app/src/mcp_modules.rs
+      - crates/lattice-cli/src/main.rs
+      - .github/workflows/ci.yml
+      - .github/workflows/pr-policy.yml
+      - .context/system/platform-overview.md
+      - .context/system/verification.md
+      - .context/graph/knowledge_graph.yaml
+      - .context/contracts/registry.yaml
+      - .context/kanban/board.yaml
+    acceptance_criteria:
+      - "`lattice watch` pure-std debounced polling rebuilds (`WatchConfig` interval 500 ms, debounce 300 ms, optional `--max-rebuilds`; `--json` emits NDJSON events) via `LatticeApp::watch`"
+      - "`ScipCorpusExtractor` (`extractor.corpus.scip`, priority 50, feature `corpus-scip` default-on, zero new deps) decodes `index.scip` / `.lattice/index.scip` with pure-Rust `decode_scip_index`, enriches AST nodes with `meta.scip_symbol`, and emits `Implements`/`References` edges plus `PendingRef`s resolved by `ScipRefResolver` at `EXTRACTED` 1.0"
+      - "`lattice federate` / `LatticeApp::federate` / MCP `lattice_federate` (16 tools) build one repo-prefixed graph across `.gitrepo`-discovered or `--repo name=path` subrepos with a shared cache and `federated` preset"
+      - "GitHub Actions `Lattice CI` gate (fmt, `-D warnings --locked` tests, feature matrix, INV-04 `cargo tree` isolation, dogfood) and Modified Git Flow `PR Branch Policy`"
+    verification:
+      - working_directory: "."
+        command: "RUSTFLAGS=\"-D warnings\" cargo test --workspace --locked"
+        result: "pass (58 passed, 0 failed across all 7 workspace crates with -D warnings)"
+      - working_directory: "."
+        command: "RUSTFLAGS=\"-D warnings\" cargo test -p lattice-extract --locked --no-default-features --features <feature>"
+        result: "pass (lang-rust: 7 passed, docs-md: 7 passed, corpus-scip: 13 passed)"
+      - working_directory: "."
+        command: "./bin/lattice federate ../monorepo --preset fast"
+        result: "pass (13 subrepos -> 31406 nodes / 51281 edges in 8.6s, 0 diagnostics)"
+      - working_directory: "."
+        command: "./bin/lattice verify-context --root ."
+        result: "pass (YAML paths, repository references, and Markdown links verified)"
+    blockers: []
+    next_action: "Open PR jlambright/feature/lat-003-watch-scip-federation -> integration and confirm Lattice CI is green."
+
+  - id: LAT-004
+    title: Platform Capabilities Wave — Manifest cross-repo linking, git churn/co-change & BM25 search, SCIP runner, adaptive watch & LOD UI, HTTP/SSE MCP & PR impact
+    status: DONE
+    owner: 5_sme_team
+    depends_on:
+      - LAT-003
+    scope:
+      - Cargo.toml
+      - README.md
+      - docs/designs/nano-service-architecture.md
+      - crates/lattice-extract/Cargo.toml
+      - crates/lattice-extract/src/lib.rs
+      - crates/lattice-extract/src/extractors/mod.rs
+      - crates/lattice-extract/src/extractors/manifest.rs
+      - crates/lattice-extract/src/extractors/git.rs
+      - crates/lattice-graph/src/lib.rs
+      - crates/lattice-graph/src/index.rs
+      - crates/lattice-graph/src/pipeline.rs
+      - crates/lattice-graph/src/manifest_resolver.rs
+      - crates/lattice-graph/src/semantic.rs
+      - crates/lattice-report/src/exporters/html.rs
+      - crates/lattice-mcp/src/lib.rs
+      - crates/lattice-mcp/src/http.rs
+      - crates/lattice-app/src/lib.rs
+      - crates/lattice-app/src/federation.rs
+      - crates/lattice-app/src/watch_adaptive.rs
+      - crates/lattice-app/src/scip_runner.rs
+      - crates/lattice-app/src/pr_impact.rs
+      - crates/lattice-app/src/mcp_modules.rs
+      - crates/lattice-cli/src/main.rs
+      - .github/workflows/ci.yml
+      - .context/index.md
+      - .context/system/platform-overview.md
+      - .context/system/verification.md
+      - .context/graph/knowledge_graph.yaml
+      - .context/contracts/registry.yaml
+      - .context/kanban/board.yaml
+    acceptance_criteria:
+      - "`ManifestCorpusExtractor` (`corpus-manifests`, zero new deps) + `ManifestRefResolver` link `Cargo.toml`, `pubspec.yaml`, `go.mod`, and `.proto` dependencies and cross-repo imports via `GraphIndex::package_targets` without SCIP"
+      - "`GitHistoryCorpusExtractor` (`corpus-git`, zero new deps) enriches file nodes with churn/recency metadata and Jaccard co-change edges, `ChurnHotspotsPass` scores `(commits * ln(2 + degree))`, and `SemanticIndex` + `lattice search` / MCP `lattice_search` deliver deterministic BM25 search"
+      - "`scip_runner` (`lattice scip`, MCP `lattice_scip`) discovers language indexers across 5 ecosystems and merges generated `.scip` files into `.lattice/index.scip`"
+      - "`AdaptiveDirTreeBackend` (`lattice watch --adaptive`) caches directory mtimes to skip unchanged tree walks with exponential backoff, and `graph.html` adds community LOD overview/drilldown, pan/zoom, repo filtering, and viewport frustum culling"
+      - "`McpHttpServer` serves JSON-RPC 2.0 + SSE over pure `std::net` (`lattice mcp --http`, optional Bearer auth) with 19 MCP tools across 9 modules, and `pr_impact` (`lattice pr-impact`, MCP `lattice_pr_impact`) computes diff risk & GFM review reports"
+    verification:
+      - working_directory: "."
+        command: "cargo fmt --all -- --check && RUSTFLAGS=\"-D warnings\" cargo test --workspace --locked"
+        result: "pass (92 passed, 0 failed across all 7 crates: app 22, core 6, extract 29, graph 18, mcp 7, report 10)"
+      - working_directory: "."
+        command: "RUSTFLAGS=\"-D warnings\" cargo test -p lattice-extract --locked --no-default-features --features <feature>"
+        result: "pass (lang-rust: 7, docs-md: 7, corpus-scip: 13, corpus-manifests: 12, corpus-git: 10)"
+      - working_directory: "."
+        command: "./bin/lattice build . --out .lattice --html --format json,markdown,html,obsidian,graphml,cypher,mermaid && ./bin/lattice verify-context --root ."
+        result: "pass (76 files -> 1035 nodes, 3053 edges, 97 communities; 50 manifest + 47 git_co_change links; 3 YAML + 13 MD passed)"
+      - working_directory: "."
+        command: "./bin/lattice federate ../monorepo --out /tmp/lattice-mono-lat004 --preset federated --html"
+        result: "pass (13 repos -> 31638 nodes, 53847 edges, 3093 cross-repo edges, community_graph + repos embedded in graph.html)"
+    blockers: []
+    next_action: "Open PR jlambright/feature/lat-004-platform-capabilities -> integration and confirm Lattice CI is green."
+
+  - id: LAT-005
+    title: Developer Onboarding, Brand Visual Identity & Documentation Suite
+    status: DONE
+    owner: brand_and_docs_team
+    depends_on:
+      - LAT-004
+    scope:
+      - README.md
+      - CONTRIBUTING.md
+      - docs/branding.md
+      - docs/getting-started.md
+      - docs/cli-reference.md
+      - docs/mcp-and-agents.md
+      - docs/monorepos-and-ci.md
+      - docs/extending-lattice.md
+      - docs/assets/lattice-banner.svg
+      - docs/assets/lattice-mark.svg
+      - docs/assets/lattice-pipeline.svg
+      - docs/assets/lattice-explorer-preview.svg
+      - docs/assets/lattice-social-preview.png
+      - .context/graph/knowledge_graph.yaml
+      - .context/kanban/board.yaml
+    acceptance_criteria:
+      - "Self-contained SVG brand suite (`lattice-banner.svg`, `lattice-mark.svg`, `lattice-pipeline.svg`, `lattice-explorer-preview.svg`), PNG social preview (`lattice-social-preview.png`), and `docs/branding.md` aligned with `html.rs` tokens"
+      - "Approachable marketing `README.md` with hero graphic, clear developer value prop, pipeline & explorer visuals, 60-second quick start, measured benchmarks, MCP snippet, and docs map"
+      - "Code-verified developer guides (`getting-started.md`, `cli-reference.md`, `mcp-and-agents.md`, `monorepos-and-ci.md`, `extending-lattice.md`, `CONTRIBUTING.md`) with zero broken relative links"
+    verification:
+      - working_directory: "."
+        command: "python3 XML/link validation across docs/assets/*.svg, README.md, CONTRIBUTING.md, docs/**/*.md"
+        result: "pass (4/4 SVGs valid XML with zero external URLs; all relative Markdown links verified on disk)"
+      - working_directory: "."
+        command: "cargo fmt --all -- --check && RUSTFLAGS=\"-D warnings\" cargo test --workspace --locked && ./bin/lattice verify-context --root . && ./bin/lattice build . --out .lattice --html"
+        result: "pass (92/92 workspace tests pass; 3 YAML + 13 MD context check pass; dogfood build passes cleanly)"
+    blockers: []
+    next_action: "Open branding/docs PR jlambright/docs/lattice-branding-and-developer-docs -> integration and confirm Lattice CI is green."
+
+  - id: LAT-006
+    title: True CI/CD Pipeline, Microreleases, and 5-Platform Published Binaries
+    status: DONE
+    owner: primary_agent
+    depends_on:
+      - LAT-005
+    scope:
+      - VERSION
+      - Cargo.toml
+      - Taskfile.yml
+      - crates/lattice-cli/src/main.rs
+      - scripts/release_version.py
+      - scripts/update_homebrew_formula.py
+      - scripts/install.sh
+      - scripts/configure_github.sh
+      - packaging/homebrew/lattice.rb
+      - .github/workflows/pr-policy.yml
+      - .github/workflows/ci.yml
+      - .github/workflows/hardening.yml
+      - .github/workflows/rc-autotag.yml
+      - .github/workflows/release.yml
+      - .github/rulesets/integration.json
+      - .github/rulesets/main.json
+      - .context/orchestration/workflow.md
+      - .context/index.md
+      - .context/system/verification.md
+      - .context/contracts/registry.yaml
+      - .context/graph/knowledge_graph.yaml
+      - .context/kanban/board.yaml
+      - README.md
+      - CONTRIBUTING.md
+      - docs/getting-started.md
+      - docs/monorepos-and-ci.md
+    acceptance_criteria:
+      - "Two-trunk Modified Git Flow (`integration` -> `main`) enforced by `pr-policy.yml` and `.github/rulesets/{integration,main}.json` (`scripts/configure_github.sh` bootstrap)"
+      - "Tier 1 `ci.yml` (`All Quality Gates Passed`) and Tier 2 cross-platform `hardening.yml` (`Production Hardening Certified` across Linux, macOS, Windows)"
+      - "Automated RC microrelease tagging (`rc-autotag.yml` + `scripts/release_version.py next-rc`, supporting auto patch train and optional `LATTICE_AUTO_PROMOTE=true`)"
+      - "5-platform binary compilation & GitHub Release publishing (`release.yml`: Linux x86_64/aarch64, macOS arm64/x86_64, Windows x86_64, compile-time `LATTICE_VERSION`, `SHA256SUMS.txt`, `lattice.rb`, `install.sh`)"
+    verification:
+      - working_directory: "."
+        command: "cargo fmt --all -- --check && RUSTFLAGS=\"-D warnings\" cargo test --workspace --locked"
+        result: "pass (93 passed, 0 failed across all 7 workspace crates: app 22, cli 1, core 6, extract 29, graph 18, mcp 7, report 10)"
+      - working_directory: "."
+        command: "RUSTFLAGS=\"-D warnings\" cargo test -p lattice-extract --locked --no-default-features --features <feature>"
+        result: "pass (lang-rust: 7, docs-md: 7, corpus-scip: 13, corpus-manifests: 12, corpus-git: 10)"
+      - working_directory: "."
+        command: "RUSTFLAGS=\"-D warnings\" cargo build --release --locked --bin lattice (with default and LATTICE_VERSION=0.1.0-rc.1) && ./bin/lattice verify-context --root . && ./bin/lattice build . --out .lattice --html --format json,markdown,html,obsidian,graphml,cypher,mermaid"
+        result: "pass (13M thin-LTO stripped binary reports 0.1.0 and 0.1.0-rc.1; 3 YAML + 14 MD context check pass; 91 files -> 1227 nodes, 3414 edges, 115 communities)"
+      - working_directory: "."
+        command: "python3 scripts/release_version.py self-test && python3 scripts/release_version.py verify && python3 scripts/update_homebrew_formula.py --self-test && ruby -c packaging/homebrew/lattice.rb && bash -n scripts/install.sh scripts/configure_github.sh"
+        result: "pass (3/3 release_version tests, 16/16 SemVer workspace checks, Homebrew formula updater + Ruby syntax, and shell checks pass)"
+    blockers: []
+    next_action: "Open PR jlambright/ci/true-cicd-microreleases-binaries -> integration, verify Lattice CI is green, and promote integration -> main after merge."
+
+  - id: LAT-007
+    title: Automated integration -> main Auto-Promote Framework via Ephemeral Promotion Branches
+    status: DONE
+    owner: primary_agent
+    depends_on:
+      - LAT-006
+    scope:
+      - .github/workflows/hardening.yml
+      - .github/workflows/release.yml
+      - .github/workflows/rc-autotag.yml
+      - .github/rulesets/main.json
+      - .context/orchestration/workflow.md
+      - .context/system/verification.md
+      - .context/kanban/board.yaml
+      - docs/monorepos-and-ci.md
+      - CONTRIBUTING.md
+    acceptance_criteria:
+      - "`hardening.yml` runs on pushes to both `integration` and `main`, with `gate` (`Production Hardening Certified`) pushing disposable `ci-bot/promote/integration-<short_sha>` branches, recording all 7 certified checks matching `.github/rulesets/main.json`, merge-committing to `main` (with GraphQL auto-merge fallback), cleaning up the ephemeral branch, tagging `vX.Y.Z-rc.N`, and dispatching `release.yml`"
+      - "`release.yml` accepts hardening certification on direct `main` push, `integration` fast-forward, or tree-equivalent merge commit from a hardened `integration` parent"
+      - "`rc-autotag.yml` avoids duplicate `release.yml` dispatches when an RC tag already points to the hardened commit"
+    verification:
+      - working_directory: "."
+        command: "ruby -ryaml workflow YAML syntax check + security audit + hardening/main.json check-name parity + scripts/release_version.py + verify-context + link audit"
+        result: "pass (5/5 workflow YAMLs valid; 0 unsafe run interpolations; 7/7 hardening/main.json check names match; 220/220 links across 19 MD files; release_version 3/3 + verify; 3 YAML + 14 MD context check pass)"
+    blockers: []
+    next_action: "Open PR jlambright/ci/auto-promote-integration-to-main -> integration and verify Lattice CI passes."

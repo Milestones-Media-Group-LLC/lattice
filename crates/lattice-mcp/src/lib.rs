@@ -1,52 +1,172 @@
+pub mod http;
+
+pub use http::{McpHttpConfig, McpHttpServer};
+
 use anyhow::{anyhow, Result};
-use lattice_core::{ExtractionCache, GraphSnapshot};
-use lattice_extract::extract_corpus;
-use lattice_graph::{build_snapshot, QueryEngine};
-use lattice_report::{write_interactive_html, write_markdown_report};
+use lattice_core::{
+    contract_version_satisfies, ServiceBoundary, ServiceDescriptor, ServiceKind,
+    GRAPH_SCHEMA_VERSION,
+};
 use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, Write};
-use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 const DEFAULT_PROTOCOL_VERSION: &str = "2025-06-18";
 
-/// Native stdio JSON-RPC 2.0 MCP server for Lattice codebase knowledge graphs.
-pub fn serve_stdio<R: BufRead, W: Write>(
-    mut reader: R,
-    mut writer: W,
-    root: PathBuf,
-    default_graph_path: PathBuf,
-) -> Result<()> {
-    let mut line = String::new();
-    loop {
-        line.clear();
-        let n = reader.read_line(&mut line)?;
-        if n == 0 {
-            break;
+/// Metadata and JSON schema describing a single MCP tool exposed by a module.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ToolSpec {
+    pub name: String,
+    pub description: String,
+    pub input_schema: Value,
+}
+
+/// Composable L1 tool module mounted into [`McpServer`].
+pub trait McpToolModule: Send + Sync {
+    fn descriptor(&self) -> ServiceDescriptor;
+    fn tools(&self) -> Vec<ToolSpec>;
+    fn call(&self, name: &str, args: &Value) -> Result<Value>;
+}
+
+/// Pure L1 composable stdio JSON-RPC 2.0 MCP router.
+#[derive(Default)]
+pub struct McpServer {
+    modules: Vec<Arc<dyn McpToolModule>>,
+    routes: BTreeMap<String, usize>,
+    specs: BTreeMap<String, ToolSpec>,
+    module_descriptors: Vec<ServiceDescriptor>,
+}
+
+impl McpServer {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Service descriptor identifying this MCP stdio transport instance.
+    pub fn descriptor(&self) -> ServiceDescriptor {
+        ServiceDescriptor {
+            id: "transport.mcp.stdio".to_string(),
+            kind: ServiceKind::Transport,
+            version: env!("CARGO_PKG_VERSION").to_string(),
+            contract_req: format!("^{GRAPH_SCHEMA_VERSION}"),
+            priority: 0,
+            capabilities: self.specs.keys().cloned().collect(),
         }
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
+    }
+
+    /// Service descriptor identifying this MCP HTTP/SSE transport instance.
+    pub fn http_descriptor(&self) -> ServiceDescriptor {
+        ServiceDescriptor {
+            id: "transport.mcp.http".to_string(),
+            kind: ServiceKind::Transport,
+            version: env!("CARGO_PKG_VERSION").to_string(),
+            contract_req: format!("^{GRAPH_SCHEMA_VERSION}"),
+            priority: 5,
+            capabilities: vec!["http".into(), "sse".into(), "jsonrpc".into()],
+        }
+    }
+
+    /// Register a tool module after validating its contract version, ID uniqueness,
+    /// and non-overlapping tool names.
+    pub fn register(&mut self, module: Arc<dyn McpToolModule>) -> Result<()> {
+        let desc = module.descriptor();
+        if desc.id.trim().is_empty() {
+            return Err(anyhow!("MCP module descriptor id must not be empty"));
+        }
+        if !contract_version_satisfies(GRAPH_SCHEMA_VERSION, &desc.contract_req) {
+            return Err(anyhow!(
+                "MCP module '{}' requires schema contract '{}', incompatible with '{}'",
+                desc.id,
+                desc.contract_req,
+                GRAPH_SCHEMA_VERSION
+            ));
+        }
+        if self.module_descriptors.iter().any(|d| d.id == desc.id) {
+            return Err(anyhow!("duplicate MCP module descriptor id '{}'", desc.id));
         }
 
-        let req: Value = match serde_json::from_str(trimmed) {
-            Ok(v) => v,
-            Err(e) => {
-                let err = json!({
-                    "jsonrpc": "2.0",
-                    "id": Value::Null,
-                    "error": { "code": -32700, "message": format!("parse error: {e}") }
-                });
-                write_json_line(&mut writer, &err)?;
-                continue;
+        let tools = module.tools();
+        let mut seen_in_module = BTreeSet::new();
+        for spec in &tools {
+            if spec.name.trim().is_empty() {
+                return Err(anyhow!(
+                    "MCP module '{}' registered a tool with an empty name",
+                    desc.id
+                ));
             }
-        };
+            if !seen_in_module.insert(spec.name.clone()) {
+                return Err(anyhow!(
+                    "MCP module '{}' declared duplicate tool name '{}'",
+                    desc.id,
+                    spec.name
+                ));
+            }
+            if self.routes.contains_key(&spec.name) {
+                return Err(anyhow!(
+                    "duplicate MCP tool name '{}' from module '{}'",
+                    spec.name,
+                    desc.id
+                ));
+            }
+        }
 
+        let idx = self.modules.len();
+        self.modules.push(module);
+        self.module_descriptors.push(desc);
+        for spec in tools {
+            self.routes.insert(spec.name.clone(), idx);
+            self.specs.insert(spec.name.clone(), spec);
+        }
+        Ok(())
+    }
+
+    /// Builder convenience for registering a module fluently.
+    pub fn with_module(mut self, module: Arc<dyn McpToolModule>) -> Result<Self> {
+        self.register(module)?;
+        Ok(self)
+    }
+
+    /// Return registered module descriptors in registration order.
+    pub fn descriptors(&self) -> &[ServiceDescriptor] {
+        &self.module_descriptors
+    }
+
+    /// Return deterministic JSON tool definitions sorted by tool name (`INV-02`).
+    pub fn tool_list(&self) -> Vec<Value> {
+        self.specs
+            .values()
+            .map(|spec| {
+                json!({
+                    "name": spec.name,
+                    "description": spec.description,
+                    "inputSchema": spec.input_schema,
+                })
+            })
+            .collect()
+    }
+
+    /// Route a tool call through the owning module wrapped in [`ServiceBoundary::run`].
+    pub fn call_tool(&self, name: &str, args: &Value) -> Result<Value> {
+        let Some(&idx) = self.routes.get(name) else {
+            return Err(anyhow!("unknown tool '{name}'"));
+        };
+        let module = &self.modules[idx];
+        let mod_desc = &self.module_descriptors[idx];
+        match ServiceBoundary::run(&mod_desc.id, None, || module.call(name, args)) {
+            Ok(payload) => Ok(payload),
+            Err(diag) => Err(anyhow!("{}", diag.message)),
+        }
+    }
+
+    /// Dispatch a single parsed JSON-RPC 2.0 request object (`Ok(None)` for notifications).
+    pub fn handle_jsonrpc(&self, req: &Value) -> Result<Option<Value>> {
         let id = req.get("id").cloned();
         let method = req.get("method").and_then(|m| m.as_str()).unwrap_or("");
         let params = req.get("params").cloned().unwrap_or_else(|| json!({}));
 
         if id.is_none() || id.as_ref() == Some(&Value::Null) {
-            continue;
+            return Ok(None);
         }
         let req_id = id.unwrap();
 
@@ -77,7 +197,7 @@ pub fn serve_stdio<R: BufRead, W: Write>(
             "tools/list" => json!({
                 "jsonrpc": "2.0",
                 "id": req_id,
-                "result": { "tools": tool_definitions() }
+                "result": { "tools": self.tool_list() }
             }),
             "tools/call" => {
                 let name = params
@@ -88,7 +208,7 @@ pub fn serve_stdio<R: BufRead, W: Write>(
                     .get("arguments")
                     .cloned()
                     .unwrap_or_else(|| json!({}));
-                match dispatch_tool(&root, &default_graph_path, name, &args) {
+                match self.call_tool(name, &args) {
                     Ok(payload) => json!({
                         "jsonrpc": "2.0",
                         "id": req_id,
@@ -118,10 +238,43 @@ pub fn serve_stdio<R: BufRead, W: Write>(
             }),
         };
 
-        write_json_line(&mut writer, &response)?;
+        Ok(Some(response))
     }
 
-    Ok(())
+    /// Native stdio JSON-RPC 2.0 MCP server loop.
+    pub fn serve_stdio<R: BufRead, W: Write>(&self, mut reader: R, mut writer: W) -> Result<()> {
+        let mut line = String::new();
+        loop {
+            line.clear();
+            let n = reader.read_line(&mut line)?;
+            if n == 0 {
+                break;
+            }
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+
+            let req: Value = match serde_json::from_str(trimmed) {
+                Ok(v) => v,
+                Err(e) => {
+                    let err = json!({
+                        "jsonrpc": "2.0",
+                        "id": Value::Null,
+                        "error": { "code": -32700, "message": format!("parse error: {e}") }
+                    });
+                    write_json_line(&mut writer, &err)?;
+                    continue;
+                }
+            };
+
+            if let Some(response) = self.handle_jsonrpc(&req)? {
+                write_json_line(&mut writer, &response)?;
+            }
+        }
+
+        Ok(())
+    }
 }
 
 fn write_json_line<W: Write>(writer: &mut W, value: &Value) -> Result<()> {
@@ -131,311 +284,263 @@ fn write_json_line<W: Write>(writer: &mut W, value: &Value) -> Result<()> {
     Ok(())
 }
 
-fn req_str<'a>(args: &'a Value, key: &str) -> Result<&'a str> {
+/// Extract a non-empty required string argument from an MCP tool `arguments` object.
+pub fn req_str<'a>(args: &'a Value, key: &str) -> Result<&'a str> {
     args.get(key)
         .and_then(|v| v.as_str())
         .filter(|s| !s.is_empty())
         .ok_or_else(|| anyhow!("missing required string argument '{key}'"))
 }
 
-fn opt_str<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
+/// Extract an optional non-empty string argument from an MCP tool `arguments` object.
+pub fn opt_str<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
     args.get(key)
         .and_then(|v| v.as_str())
         .filter(|s| !s.is_empty())
 }
 
-fn opt_usize(args: &Value, key: &str, default: usize) -> usize {
+/// Extract an optional unsigned integer argument, falling back to `default`.
+pub fn opt_usize(args: &Value, key: &str, default: usize) -> usize {
     args.get(key)
         .and_then(|v| v.as_u64())
         .map(|n| n as usize)
         .unwrap_or(default)
 }
 
-fn opt_bool(args: &Value, key: &str, default: bool) -> bool {
+/// Extract an optional boolean argument, falling back to `default`.
+pub fn opt_bool(args: &Value, key: &str, default: bool) -> bool {
     args.get(key).and_then(|v| v.as_bool()).unwrap_or(default)
-}
-
-fn load_engine(default_graph: &Path, args: &Value) -> Result<QueryEngine> {
-    let path = opt_str(args, "graph")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| default_graph.to_path_buf());
-    let snap = GraphSnapshot::load_json(&path)?;
-    Ok(QueryEngine::from_snapshot(snap))
-}
-
-fn dispatch_tool(root: &Path, default_graph: &Path, name: &str, args: &Value) -> Result<Value> {
-    match name {
-        "lattice_build" => {
-            let target = opt_str(args, "path")
-                .map(PathBuf::from)
-                .unwrap_or_else(|| root.to_path_buf());
-            let out_dir = opt_str(args, "out").map(PathBuf::from).unwrap_or_else(|| {
-                default_graph
-                    .parent()
-                    .map(Path::to_path_buf)
-                    .unwrap_or_else(|| target.join(".lattice"))
-            });
-            let use_cache = !opt_bool(args, "no_cache", false);
-            let cache_path = out_dir.join("cache.json");
-            let loaded_cache = use_cache.then(|| ExtractionCache::load(&cache_path));
-            let corpus = extract_corpus(&target, loaded_cache.as_ref())?;
-            let snap = build_snapshot(&target.display().to_string(), &corpus.extractions);
-
-            let graph_path = out_dir.join("graph.json");
-            let report_path = out_dir.join("GRAPH_REPORT.md");
-            snap.save_json(&graph_path)?;
-            write_markdown_report(&snap, &report_path)?;
-            if opt_bool(args, "html", false) {
-                write_interactive_html(&snap, &out_dir.join("graph.html"))?;
-            }
-            corpus.updated_cache.save(&cache_path)?;
-
-            Ok(json!({
-                "graph_path": graph_path.display().to_string(),
-                "report_path": report_path.display().to_string(),
-                "cache_hits": corpus.cache_hits,
-                "parsed_files": corpus.parsed_files,
-                "stats": snap.stats
-            }))
-        }
-        "lattice_status" => {
-            let engine = load_engine(default_graph, args)?;
-            Ok(json!({
-                "root": engine.snapshot().root,
-                "schema_version": engine.snapshot().schema_version,
-                "stats": engine.snapshot().stats
-            }))
-        }
-        "lattice_query" => {
-            let engine = load_engine(default_graph, args)?;
-            let term = req_str(args, "query")?;
-            let limit = opt_usize(args, "limit", 20);
-            let hits = engine.query(term, limit);
-            Ok(json!({ "hits": hits }))
-        }
-        "lattice_explain" => {
-            let engine = load_engine(default_graph, args)?;
-            let sym = req_str(args, "symbol")?;
-            let report = engine
-                .explain(sym)
-                .ok_or_else(|| anyhow!("symbol '{sym}' not found in graph"))?;
-            Ok(serde_json::to_value(report)?)
-        }
-        "lattice_callers" => {
-            let engine = load_engine(default_graph, args)?;
-            let sym = req_str(args, "symbol")?;
-            let callers: Vec<Value> = engine
-                .callers(sym)
-                .into_iter()
-                .map(|(node, edge)| json!({ "node": node, "edge": edge }))
-                .collect();
-            Ok(json!({ "symbol": sym, "callers": callers }))
-        }
-        "lattice_callees" => {
-            let engine = load_engine(default_graph, args)?;
-            let sym = req_str(args, "symbol")?;
-            let callees: Vec<Value> = engine
-                .callees(sym)
-                .into_iter()
-                .map(|(node, edge)| json!({ "node": node, "edge": edge }))
-                .collect();
-            Ok(json!({ "symbol": sym, "callees": callees }))
-        }
-        "lattice_impact" => {
-            let engine = load_engine(default_graph, args)?;
-            let sym = req_str(args, "symbol")?;
-            let depth = opt_usize(args, "depth", 3);
-            let report = engine
-                .impact(sym, depth)
-                .ok_or_else(|| anyhow!("symbol '{sym}' not found in graph"))?;
-            Ok(serde_json::to_value(report)?)
-        }
-        "lattice_path" => {
-            let engine = load_engine(default_graph, args)?;
-            let from = req_str(args, "from")?;
-            let to = req_str(args, "to")?;
-            let path = engine.shortest_path(from, to);
-            Ok(json!({ "from": from, "to": to, "path": path }))
-        }
-        "lattice_communities" => {
-            let engine = load_engine(default_graph, args)?;
-            Ok(json!({ "communities": engine.snapshot().communities }))
-        }
-        "lattice_god_nodes" => {
-            let engine = load_engine(default_graph, args)?;
-            Ok(json!({ "god_nodes": engine.snapshot().god_nodes }))
-        }
-        "lattice_cycles" => {
-            let engine = load_engine(default_graph, args)?;
-            Ok(json!({ "import_cycles": engine.snapshot().import_cycles }))
-        }
-        _ => Err(anyhow!("unknown tool '{name}'")),
-    }
-}
-
-fn tool_definitions() -> Value {
-    json!([
-        {
-            "name": "lattice_build",
-            "description": "Build or incrementally update the deterministic AST knowledge graph (graph.json + GRAPH_REPORT.md).",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "path": { "type": "string" },
-                    "out": { "type": "string" },
-                    "no_cache": { "type": "boolean" },
-                    "html": { "type": "boolean" }
-                }
-            }
-        },
-        {
-            "name": "lattice_status",
-            "description": "Return graph summary statistics, language breakdown, and edge provenance counts.",
-            "inputSchema": {
-                "type": "object",
-                "properties": { "graph": { "type": "string" } }
-            }
-        },
-        {
-            "name": "lattice_query",
-            "description": "Search nodes by symbol name, ID, or file path.",
-            "inputSchema": {
-                "type": "object",
-                "required": ["query"],
-                "properties": {
-                    "query": { "type": "string" },
-                    "limit": { "type": "integer" },
-                    "graph": { "type": "string" }
-                }
-            }
-        },
-        {
-            "name": "lattice_explain",
-            "description": "Explain a node with all incoming/outgoing edges and its community membership.",
-            "inputSchema": {
-                "type": "object",
-                "required": ["symbol"],
-                "properties": {
-                    "symbol": { "type": "string" },
-                    "graph": { "type": "string" }
-                }
-            }
-        },
-        {
-            "name": "lattice_callers",
-            "description": "Find all callers, importers, or implementers referencing a symbol or file.",
-            "inputSchema": {
-                "type": "object",
-                "required": ["symbol"],
-                "properties": {
-                    "symbol": { "type": "string" },
-                    "graph": { "type": "string" }
-                }
-            }
-        },
-        {
-            "name": "lattice_callees",
-            "description": "Find all symbols or modules called/imported by a node.",
-            "inputSchema": {
-                "type": "object",
-                "required": ["symbol"],
-                "properties": {
-                    "symbol": { "type": "string" },
-                    "graph": { "type": "string" }
-                }
-            }
-        },
-        {
-            "name": "lattice_impact",
-            "description": "Compute transitive reverse-BFS blast radius for modifying a symbol or file.",
-            "inputSchema": {
-                "type": "object",
-                "required": ["symbol"],
-                "properties": {
-                    "symbol": { "type": "string" },
-                    "depth": { "type": "integer" },
-                    "graph": { "type": "string" }
-                }
-            }
-        },
-        {
-            "name": "lattice_path",
-            "description": "Find the shortest dependency/call path between two symbols or files.",
-            "inputSchema": {
-                "type": "object",
-                "required": ["from", "to"],
-                "properties": {
-                    "from": { "type": "string" },
-                    "to": { "type": "string" },
-                    "graph": { "type": "string" }
-                }
-            }
-        },
-        {
-            "name": "lattice_communities",
-            "description": "List detected subsystem communities and their cohesion scores.",
-            "inputSchema": {
-                "type": "object",
-                "properties": { "graph": { "type": "string" } }
-            }
-        },
-        {
-            "name": "lattice_god_nodes",
-            "description": "List highest-connectivity god nodes across the codebase.",
-            "inputSchema": {
-                "type": "object",
-                "properties": { "graph": { "type": "string" } }
-            }
-        },
-        {
-            "name": "lattice_cycles",
-            "description": "List circular import strongly-connected components.",
-            "inputSchema": {
-                "type": "object",
-                "properties": { "graph": { "type": "string" } }
-            }
-        }
-    ])
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
     use std::io::Cursor;
-    use tempfile::tempdir;
 
-    #[test]
-    fn mcp_stdio_builds_and_queries_real_codebase() {
-        let dir = tempdir().unwrap();
-        let root = dir.path();
-        fs::write(
-            root.join("app.rs"),
-            "pub fn entry() { worker(); }\npub fn worker() {}\n",
-        )
-        .unwrap();
+    struct StubModule {
+        desc: ServiceDescriptor,
+        tools: Vec<ToolSpec>,
+        panic_on_tool: Option<String>,
+    }
 
-        let graph_path = root.join(".lattice/graph.json");
-        let reqs = [
-            json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}),
-            json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
-            json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"lattice_build","arguments":{}}}),
-            json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"lattice_callers","arguments":{"symbol":"worker"}}}),
-            json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"lattice_impact","arguments":{"symbol":"worker"}}}),
-        ];
-        let input: String = reqs
+    impl StubModule {
+        fn new(id: &str, contract_req: &str, tool_names: &[&str]) -> Self {
+            Self {
+                desc: ServiceDescriptor {
+                    id: id.to_string(),
+                    kind: ServiceKind::Transport,
+                    version: "0.1.0".to_string(),
+                    contract_req: contract_req.to_string(),
+                    priority: 10,
+                    capabilities: tool_names.iter().map(|s| (*s).to_string()).collect(),
+                },
+                tools: tool_names
+                    .iter()
+                    .map(|name| ToolSpec {
+                        name: (*name).to_string(),
+                        description: format!("Stub tool {name}"),
+                        input_schema: json!({
+                            "type": "object",
+                            "properties": { "symbol": { "type": "string" } }
+                        }),
+                    })
+                    .collect(),
+                panic_on_tool: None,
+            }
+        }
+
+        fn panicking(mut self, tool: &str) -> Self {
+            self.panic_on_tool = Some(tool.to_string());
+            self
+        }
+    }
+
+    impl McpToolModule for StubModule {
+        fn descriptor(&self) -> ServiceDescriptor {
+            self.desc.clone()
+        }
+
+        fn tools(&self) -> Vec<ToolSpec> {
+            self.tools.clone()
+        }
+
+        fn call(&self, name: &str, args: &Value) -> Result<Value> {
+            if self.panic_on_tool.as_deref() == Some(name) {
+                panic!("simulated module panic in {name}");
+            }
+            if name == "alpha_fail" {
+                return Err(anyhow!("explicit module error"));
+            }
+            let sym = req_str(args, "symbol")?;
+            Ok(json!({ "tool": name, "symbol": sym }))
+        }
+    }
+
+    fn run_stdio(server: &McpServer, requests: &[Value]) -> Vec<Value> {
+        let input: String = requests
             .iter()
             .map(|r| format!("{}\n", serde_json::to_string(r).unwrap()))
             .collect();
+        let mut output = Vec::new();
+        server
+            .serve_stdio(Cursor::new(input.as_bytes()), &mut output)
+            .unwrap();
+        String::from_utf8(output)
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn initialize_negotiation_and_deterministic_tool_list() {
+        let mod_z = Arc::new(StubModule::new("mod.zeta", "^1.0", &["z_last", "m_middle"]));
+        let mod_a = Arc::new(StubModule::new(
+            "mod.alpha",
+            "^1.0",
+            &["a_first", "b_second"],
+        ));
+
+        let server = McpServer::new()
+            .with_module(mod_z)
+            .unwrap()
+            .with_module(mod_a)
+            .unwrap();
+
+        assert_eq!(server.descriptors().len(), 2);
+        assert_eq!(server.descriptor().kind, ServiceKind::Transport);
+
+        let lines = run_stdio(
+            &server,
+            &[
+                json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05"}}),
+                json!({"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}),
+                json!({"jsonrpc":"2.0","id":3,"method":"initialize","params":{"protocolVersion":"1999-01-01"}}),
+                json!({"jsonrpc":"2.0","id":4,"method":"ping"}),
+                json!({"jsonrpc":"2.0","id":5,"method":"tools/list"}),
+            ],
+        );
+
+        assert_eq!(lines.len(), 5);
+        assert_eq!(lines[0]["result"]["protocolVersion"], "2024-11-05");
+        assert_eq!(lines[1]["result"]["protocolVersion"], "2025-03-26");
+        assert_eq!(lines[2]["result"]["protocolVersion"], "2025-06-18");
+        assert_eq!(lines[3]["result"], json!({}));
+
+        let names: Vec<&str> = lines[4]["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, vec!["a_first", "b_second", "m_middle", "z_last"]);
+    }
+
+    #[test]
+    fn rejects_duplicate_tool_names_duplicate_ids_and_bad_contracts() {
+        let mut server = McpServer::new();
+        server
+            .register(Arc::new(StubModule::new(
+                "mod.one",
+                "^1.0",
+                &["shared_tool"],
+            )))
+            .unwrap();
+
+        // Duplicate tool name across modules must fail atomically.
+        let dup_tool = Arc::new(StubModule::new(
+            "mod.two",
+            "^1.0",
+            &["unique_tool", "shared_tool"],
+        ));
+        let err = server.register(dup_tool).unwrap_err();
+        assert!(err.to_string().contains("duplicate MCP tool name"));
+        assert_eq!(server.descriptors().len(), 1);
+        assert_eq!(server.tool_list().len(), 1);
+
+        // Duplicate module ID must fail.
+        let dup_id = Arc::new(StubModule::new("mod.one", "^1.0", &["other_tool"]));
+        let err = server.register(dup_id).unwrap_err();
+        assert!(err
+            .to_string()
+            .contains("duplicate MCP module descriptor id"));
+
+        // Incompatible contract requirement must fail.
+        let bad_contract = Arc::new(StubModule::new("mod.future", "^2.0", &["future_tool"]));
+        let err = server.register(bad_contract).unwrap_err();
+        assert!(err.to_string().contains("incompatible"));
+
+        // Duplicate tool within the same module must fail.
+        let intra_dup = Arc::new(StubModule::new(
+            "mod.intra",
+            "^1.0",
+            &["dup_local", "dup_local"],
+        ));
+        let err = server.register(intra_dup).unwrap_err();
+        assert!(err.to_string().contains("duplicate tool name"));
+        assert_eq!(server.descriptors().len(), 1);
+    }
+
+    #[test]
+    fn fault_isolation_contains_panics_and_keeps_stdio_loop_alive() {
+        let panicking_mod = Arc::new(
+            StubModule::new("mod.panicker", "^1.0", &["boom_tool"]).panicking("boom_tool"),
+        );
+        let healthy_mod = Arc::new(StubModule::new(
+            "mod.healthy",
+            "^1.0",
+            &["ok_tool", "alpha_fail"],
+        ));
+
+        let server = McpServer::new()
+            .with_module(panicking_mod)
+            .unwrap()
+            .with_module(healthy_mod)
+            .unwrap();
+
+        let raw_input = [
+            // Notification (no id) must be ignored silently.
+            r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#.to_string(),
+            // Parse error must yield -32700 and continue loop.
+            "{not valid json".to_string(),
+            // Panicking tool must be contained by ServiceBoundary -> isError: true.
+            serde_json::to_string(&json!({
+                "jsonrpc": "2.0",
+                "id": 10,
+                "method": "tools/call",
+                "params": { "name": "boom_tool", "arguments": { "symbol": "x" } }
+            }))
+            .unwrap(),
+            // Explicit module error -> isError: true.
+            serde_json::to_string(&json!({
+                "jsonrpc": "2.0",
+                "id": 11,
+                "method": "tools/call",
+                "params": { "name": "alpha_fail", "arguments": {} }
+            }))
+            .unwrap(),
+            // Subsequent healthy tool call must still succeed!
+            serde_json::to_string(&json!({
+                "jsonrpc": "2.0",
+                "id": 12,
+                "method": "tools/call",
+                "params": { "name": "ok_tool", "arguments": { "symbol": "worker" } }
+            }))
+            .unwrap(),
+            // Unknown method -> -32601.
+            serde_json::to_string(&json!({
+                "jsonrpc": "2.0",
+                "id": 13,
+                "method": "unknown/method"
+            }))
+            .unwrap(),
+        ]
+        .join("\n");
 
         let mut output = Vec::new();
-        serve_stdio(
-            Cursor::new(input.as_bytes()),
-            &mut output,
-            root.to_path_buf(),
-            graph_path,
-        )
-        .unwrap();
+        server
+            .serve_stdio(Cursor::new(raw_input.as_bytes()), &mut output)
+            .unwrap();
 
         let lines: Vec<Value> = String::from_utf8(output)
             .unwrap()
@@ -444,12 +549,95 @@ mod tests {
             .collect();
 
         assert_eq!(lines.len(), 5);
-        assert_eq!(lines[1]["result"]["tools"].as_array().unwrap().len(), 11);
-        assert_eq!(lines[2]["result"]["isError"], false);
+        assert_eq!(lines[0]["error"]["code"], -32700);
+
+        assert_eq!(lines[1]["id"], 10);
+        assert_eq!(lines[1]["result"]["isError"], true);
+        assert!(lines[1]["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("simulated module panic"));
+
+        assert_eq!(lines[2]["id"], 11);
+        assert_eq!(lines[2]["result"]["isError"], true);
+        assert!(lines[2]["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("explicit module error"));
+
+        assert_eq!(lines[3]["id"], 12);
+        assert_eq!(lines[3]["result"]["isError"], false);
+        assert_eq!(lines[3]["result"]["structuredContent"]["tool"], "ok_tool");
+        assert_eq!(lines[3]["result"]["structuredContent"]["symbol"], "worker");
+
+        assert_eq!(lines[4]["id"], 13);
+        assert_eq!(lines[4]["error"]["code"], -32601);
+    }
+
+    #[test]
+    fn json_argument_helpers_handle_present_missing_and_empty_values() {
+        let args = json!({
+            "symbol": "Engine",
+            "empty": "",
+            "limit": 42,
+            "flag": true
+        });
+
+        assert_eq!(req_str(&args, "symbol").unwrap(), "Engine");
+        assert!(req_str(&args, "empty").is_err());
+        assert!(req_str(&args, "missing").is_err());
+
+        assert_eq!(opt_str(&args, "symbol"), Some("Engine"));
+        assert_eq!(opt_str(&args, "empty"), None);
+        assert_eq!(opt_str(&args, "missing"), None);
+
+        assert_eq!(opt_usize(&args, "limit", 10), 42);
+        assert_eq!(opt_usize(&args, "missing", 10), 10);
+
+        assert!(opt_bool(&args, "flag", false));
+        assert!(!opt_bool(&args, "missing", false));
+    }
+
+    #[test]
+    fn handle_jsonrpc_and_http_descriptor_match_contract() {
+        let mod_a = Arc::new(StubModule::new("mod.a", "^1.0", &["alpha_tool"]));
+        let server = McpServer::new().with_module(mod_a).unwrap();
+
+        let desc = server.http_descriptor();
+        assert_eq!(desc.id, "transport.mcp.http");
+        assert_eq!(desc.kind, ServiceKind::Transport);
+        assert_eq!(desc.priority, 5);
         assert_eq!(
-            lines[3]["result"]["structuredContent"]["callers"][0]["node"]["label"],
-            "entry"
+            desc.capabilities,
+            vec!["http".to_string(), "sse".to_string(), "jsonrpc".to_string()]
         );
-        assert_eq!(lines[4]["result"]["isError"], false);
+
+        assert!(server
+            .handle_jsonrpc(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}))
+            .unwrap()
+            .is_none());
+        assert!(server
+            .handle_jsonrpc(&json!({"jsonrpc": "2.0", "id": null, "method": "ping"}))
+            .unwrap()
+            .is_none());
+
+        let ping = server
+            .handle_jsonrpc(&json!({"jsonrpc": "2.0", "id": 7, "method": "ping"}))
+            .unwrap()
+            .unwrap();
+        assert_eq!(ping["id"], 7);
+        assert_eq!(ping["result"], json!({}));
+
+        let call = server
+            .handle_jsonrpc(&json!({
+                "jsonrpc": "2.0",
+                "id": 8,
+                "method": "tools/call",
+                "params": { "name": "alpha_tool", "arguments": { "symbol": "foo" } }
+            }))
+            .unwrap()
+            .unwrap();
+        assert_eq!(call["result"]["isError"], false);
+        assert_eq!(call["result"]["structuredContent"]["symbol"], "foo");
     }
 }

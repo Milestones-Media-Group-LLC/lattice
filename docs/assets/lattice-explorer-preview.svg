@@ -1,0 +1,165 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 680" width="1200" height="680" role="img" aria-label="Lattice zero-CDN Shadow-DOM graph.html MFE explorer preview">
+  <defs>
+    <clipPath id="exp-clip">
+      <rect x="2" y="2" width="1196" height="676" rx="14"/>
+    </clipPath>
+    <pattern id="exp-dots" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="12" cy="12" r="1" fill="#1e293b" opacity="0.72"/>
+    </pattern>
+    <radialGradient id="exp-glow" cx="38%" cy="56%" r="42%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.12"/>
+      <stop offset="55%" stop-color="#34d399" stop-opacity="0.05"/>
+      <stop offset="100%" stop-color="#0b1020" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <rect x="2" y="2" width="1196" height="676" rx="14" fill="#0b1020"/>
+
+  <g clip-path="url(#exp-clip)">
+    <rect x="0" y="132" width="1200" height="548" fill="url(#exp-dots)"/>
+    <rect x="0" y="132" width="1200" height="548" fill="url(#exp-glow)"/>
+
+    <!-- Window chrome title bar -->
+    <rect x="0" y="0" width="1200" height="34" fill="#020617"/>
+    <line x1="0" y1="34" x2="1200" y2="34" stroke="#1e293b" stroke-width="1"/>
+    <circle cx="20" cy="17" r="5" fill="#fb7185" opacity="0.85"/>
+    <circle cx="36" cy="17" r="5" fill="#fbbf24" opacity="0.85"/>
+    <circle cx="52" cy="17" r="5" fill="#34d399" opacity="0.85"/>
+    <rect x="380" y="7" width="440" height="20" rx="6" fill="#0f172a" stroke="#1e293b" stroke-width="1"/>
+    <text x="600" y="20.5" text-anchor="middle" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10.5">file://.lattice/graph.html — Lattice Knowledge Graph</text>
+    <rect x="1082" y="8" width="98" height="18" rx="9" fill="#34d399" fill-opacity="0.12" stroke="#34d399" stroke-opacity="0.35" stroke-width="1"/>
+    <text x="1131" y="20" text-anchor="middle" fill="#34d399" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="9.5" font-weight="700">ZERO-CDN MFE</text>
+
+    <!-- Shell header -->
+    <rect x="0" y="34" width="1200" height="52" fill="#0f172a"/>
+    <line x1="0" y1="86" x2="1200" y2="86" stroke="#1e293b" stroke-width="1"/>
+
+    <polygon points="30.0,51.0 37.79,55.5 37.79,64.5 30.0,69.0 22.21,64.5 22.21,55.5" fill="none" stroke="#38bdf8" stroke-width="1.8"/>
+    <circle cx="30" cy="60" r="2.5" fill="#34d399"/>
+    <text x="46" y="65" fill="#38bdf8" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="15" font-weight="800" letter-spacing="0.9">LATTICE GRAPH</text>
+
+    <rect x="208" y="46" width="74" height="28" rx="6" fill="#38bdf8"/>
+    <text x="245" y="64" text-anchor="middle" fill="#020617" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" font-weight="700">Canvas</text>
+    <text x="334" y="64" text-anchor="middle" fill="#94a3b8" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" font-weight="600">Communities</text>
+    <text x="415" y="64" text-anchor="middle" fill="#94a3b8" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" font-weight="600">Impact</text>
+    <text x="524" y="64" text-anchor="middle" fill="#94a3b8" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" font-weight="600">Diff &amp; Diagnostics</text>
+
+    <rect x="784" y="46" width="396" height="28" rx="14" fill="#020617" stroke="#1e293b" stroke-width="1"/>
+    <text x="982" y="64" text-anchor="middle" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" fill="#94a3b8">Files: <tspan fill="#e2e8f0" font-weight="700">76</tspan>  ·  Nodes: <tspan fill="#e2e8f0" font-weight="700">1,035</tspan>  ·  Edges: <tspan fill="#e2e8f0" font-weight="700">3,053</tspan>  ·  Communities: <tspan fill="#e2e8f0" font-weight="700">97</tspan></text>
+
+    <!-- Sub-toolbar -->
+    <rect x="0" y="86" width="1200" height="46" fill="#0f172a" fill-opacity="0.72"/>
+    <line x1="0" y1="132" x2="1200" y2="132" stroke="#1e293b" stroke-width="1"/>
+
+    <rect x="20" y="95" width="84" height="28" rx="6" fill="#38bdf8"/>
+    <text x="62" y="113" text-anchor="middle" fill="#020617" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" font-weight="700">Overview</text>
+    <rect x="110" y="95" width="68" height="28" rx="6" fill="#1e293b" stroke="#334155" stroke-width="1"/>
+    <text x="144" y="113" text-anchor="middle" fill="#e2e8f0" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" font-weight="600">Detail</text>
+
+    <rect x="194" y="95" width="356" height="28" rx="6" fill="#020617" stroke="#334155" stroke-width="1"/>
+    <circle cx="211" cy="108" r="4.5" fill="none" stroke="#64748b" stroke-width="1.4"/>
+    <line x1="214.5" y1="111.5" x2="218" y2="115" stroke="#64748b" stroke-width="1.4" stroke-linecap="round"/>
+    <text x="226" y="113" fill="#94a3b8" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">Filter nodes, files, symbols...</text>
+
+    <rect x="562" y="95" width="146" height="28" rx="6" fill="#020617" stroke="#334155" stroke-width="1"/>
+    <text x="576" y="113" fill="#e2e8f0" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5">All repos (13)</text>
+    <path d="M 688 107 L 693 112 L 698 107" fill="none" stroke="#94a3b8" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <rect x="974" y="95" width="206" height="28" rx="6" fill="#0f172a" stroke="#334155" stroke-width="1"/>
+    <rect x="980" y="99" width="28" height="20" rx="4" fill="#1e293b" stroke="#334155" stroke-width="0.8"/>
+    <text x="994" y="113" text-anchor="middle" fill="#e2e8f0" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" font-weight="700">-</text>
+    <text x="1034" y="113" text-anchor="middle" fill="#cbd5e1" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11">100%</text>
+    <rect x="1060" y="99" width="28" height="20" rx="4" fill="#1e293b" stroke="#334155" stroke-width="0.8"/>
+    <text x="1074" y="113" text-anchor="middle" fill="#e2e8f0" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" font-weight="700">+</text>
+    <rect x="1096" y="99" width="76" height="20" rx="4" fill="#1e293b" stroke="#334155" stroke-width="0.8"/>
+    <text x="1134" y="112.5" text-anchor="middle" fill="#e2e8f0" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11" font-weight="600">Reset</text>
+
+    <line x1="98" y1="232" x2="300" y2="330" stroke="#334155" stroke-width="1" stroke-dasharray="3 3" opacity="0.38"/><line x1="195" y1="195" x2="300" y2="330" stroke="#334155" stroke-width="1" stroke-dasharray="3 3" opacity="0.38"/><line x1="415" y1="185" x2="555" y2="250" stroke="#334155" stroke-width="1" stroke-dasharray="3 3" opacity="0.38"/><line x1="692" y1="192" x2="555" y2="250" stroke="#334155" stroke-width="1" stroke-dasharray="3 3" opacity="0.38"/><line x1="745" y1="515" x2="700" y2="388" stroke="#334155" stroke-width="1" stroke-dasharray="3 3" opacity="0.38"/><line x1="215" y1="580" x2="345" y2="530" stroke="#334155" stroke-width="1" stroke-dasharray="3 3" opacity="0.38"/><circle cx="98" cy="232" r="16" fill="#38bdf8" fill-opacity="0.16" stroke="#38bdf8" stroke-opacity="0.32" stroke-width="1"/><circle cx="195" cy="195" r="13" fill="#34d399" fill-opacity="0.16" stroke="#34d399" stroke-opacity="0.32" stroke-width="1"/><circle cx="415" cy="185" r="14" fill="#a78bfa" fill-opacity="0.16" stroke="#a78bfa" stroke-opacity="0.32" stroke-width="1"/><circle cx="692" cy="192" r="15" fill="#38bdf8" fill-opacity="0.16" stroke="#38bdf8" stroke-opacity="0.32" stroke-width="1"/><circle cx="745" cy="515" r="14" fill="#2dd4bf" fill-opacity="0.16" stroke="#2dd4bf" stroke-opacity="0.32" stroke-width="1"/><circle cx="215" cy="580" r="12" fill="#a78bfa" fill-opacity="0.16" stroke="#a78bfa" stroke-opacity="0.32" stroke-width="1"/>
+    <path d="M 300 330 Q 386.5 430.5 525 475" fill="none" stroke="#34d399" stroke-width="6.5" opacity="0.16" stroke-linecap="round"/><path d="M 555 250 Q 407.5 256.0 300 330" fill="none" stroke="#34d399" stroke-width="6.0" opacity="0.16" stroke-linecap="round"/><path d="M 555 250 Q 407.5 256.0 300 330" fill="none" stroke="#34d399" stroke-width="3.4" opacity="0.85" stroke-linecap="round"/><path d="M 300 330 Q 386.5 430.5 525 475" fill="none" stroke="#34d399" stroke-width="3.8" opacity="0.88" stroke-linecap="round"/><path d="M 300 330 Q 201.0 375.0 158 452" fill="none" stroke="#38bdf8" stroke-width="3.2" opacity="0.8" stroke-linecap="round"/><path d="M 555 250 Q 592.0 378.5 525 475" fill="none" stroke="#38bdf8" stroke-width="3.0" opacity="0.72" stroke-linecap="round"/><path d="M 555 250 Q 657.5 295.0 700 388" fill="none" stroke="#38bdf8" stroke-width="2.6" opacity="0.72" stroke-linecap="round"/><path d="M 555 250 Q 388.0 408.0 345 530" fill="none" stroke="#fbbf24" stroke-width="2.3" opacity="0.78" stroke-linecap="round"/><path d="M 525 475 Q 630.5 459.5 700 388" fill="none" stroke="#34d399" stroke-width="2.4" opacity="0.76" stroke-linecap="round"/><path d="M 525 475 Q 453.0 530.5 345 530" fill="none" stroke="#a78bfa" stroke-width="2.2" opacity="0.78" stroke-linecap="round" stroke-dasharray="6 4"/><path d="M 525 475 Q 331.5 531.5 158 452" fill="none" stroke="#38bdf8" stroke-width="2.4" opacity="0.6" stroke-linecap="round"/><path d="M 345 530 Q 229.5 515.0 158 452" fill="none" stroke="#38bdf8" stroke-width="2.0" opacity="0.65" stroke-linecap="round"/><path d="M 300 330 Q 514.0 307.0 700 388" fill="none" stroke="#fbbf24" stroke-width="2.0" opacity="0.75" stroke-linecap="round" stroke-dasharray="6 4"/>
+    <circle cx="300" cy="330" r="74" fill="#38bdf8" opacity="0.12"/><circle cx="300" cy="330" r="64" fill="none" stroke="#38bdf8" stroke-width="1.6" stroke-dasharray="5 4" opacity="0.85"/><circle cx="300" cy="330" r="56" fill="none" stroke="#f8fafc" stroke-width="2.6"/><circle cx="300" cy="330" r="52" fill="#38bdf8" fill-opacity="0.92" stroke="rgba(255,255,255,0.34)" stroke-width="1.5"/><text x="300" y="334.5" text-anchor="middle" fill="#020617" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="800">298</text><text x="300" y="398" text-anchor="middle" fill="#e2e8f0" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" font-weight="600" stroke="#0b1020" stroke-width="4.5" paint-order="stroke">C1: lattice-extract</text><circle cx="555" cy="250" r="56" fill="#34d399" opacity="0.10"/><circle cx="555" cy="250" r="46" fill="#34d399" fill-opacity="0.92" stroke="rgba(255,255,255,0.34)" stroke-width="1.5"/><text x="555" y="254.5" text-anchor="middle" fill="#020617" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="800">242</text><text x="555" y="312" text-anchor="middle" fill="#e2e8f0" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" font-weight="600" stroke="#0b1020" stroke-width="4.5" paint-order="stroke">C0: lattice-app</text><circle cx="525" cy="475" r="53" fill="#a78bfa" opacity="0.10"/><circle cx="525" cy="475" r="43" fill="#a78bfa" fill-opacity="0.92" stroke="rgba(255,255,255,0.34)" stroke-width="1.5"/><text x="525" y="479.5" text-anchor="middle" fill="#020617" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="800">215</text><text x="525" y="534" text-anchor="middle" fill="#e2e8f0" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" font-weight="600" stroke="#0b1020" stroke-width="4.5" paint-order="stroke">C4: lattice-graph</text><circle cx="700" cy="388" r="44" fill="#fbbf24" opacity="0.10"/><circle cx="700" cy="388" r="34" fill="#fbbf24" fill-opacity="0.92" stroke="rgba(255,255,255,0.34)" stroke-width="1.5"/><text x="700" y="392.5" text-anchor="middle" fill="#020617" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="800">104</text><text x="700" y="438" text-anchor="middle" fill="#e2e8f0" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" font-weight="600" stroke="#0b1020" stroke-width="4.5" paint-order="stroke">C8: lattice-report</text><circle cx="345" cy="530" r="43" fill="#2dd4bf" opacity="0.10"/><circle cx="345" cy="530" r="33" fill="#2dd4bf" fill-opacity="0.92" stroke="rgba(255,255,255,0.34)" stroke-width="1.5"/><text x="345" y="534.5" text-anchor="middle" fill="#020617" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="800">98</text><text x="345" y="579" text-anchor="middle" fill="#e2e8f0" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" font-weight="600" stroke="#0b1020" stroke-width="4.5" paint-order="stroke">C5: lattice-mcp</text><circle cx="158" cy="452" r="40" fill="#fb7185" opacity="0.10"/><circle cx="158" cy="452" r="30" fill="#fb7185" fill-opacity="0.92" stroke="rgba(255,255,255,0.34)" stroke-width="1.5"/><text x="158" y="456.5" text-anchor="middle" fill="#020617" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="13" font-weight="800">78</text><text x="158" y="498" text-anchor="middle" fill="#e2e8f0" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" font-weight="600" stroke="#0b1020" stroke-width="4.5" paint-order="stroke">C7: lattice-core</text>
+
+    <!-- Right-side translucent Node HUD card -->
+    <g>
+      <rect x="814" y="152" width="362" height="446" rx="12" fill="#0f172a" fill-opacity="0.93" stroke="#334155" stroke-width="1.2"/>
+      <path d="M 826 152 L 1164 152" stroke="#38bdf8" stroke-width="2.5" stroke-linecap="round"/>
+
+      <text x="832" y="179" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10" font-weight="700" letter-spacing="0.8">NODE INSPECTOR HUD</text>
+      <rect x="1092" y="166" width="66" height="18" rx="9" fill="#38bdf8" fill-opacity="0.16"/>
+      <text x="1125" y="178.5" text-anchor="middle" fill="#38bdf8" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="9.5" font-weight="700">SELECTED</text>
+
+      <text x="832" y="210" fill="#f8fafc" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="18" font-weight="700">ScipCorpusExtractor</text>
+      <text x="832" y="231" fill="#38bdf8" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="600">STRUCT · lattice-extract</text>
+
+      <rect x="832" y="246" width="326" height="30" rx="6" fill="#020617" stroke="#1e293b" stroke-width="1"/>
+      <text x="842" y="265" fill="#cbd5e1" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10.4">crates/lattice-extract/src/extractors/scip.rs:491</text>
+
+      <rect x="832" y="288" width="114" height="22" rx="11" fill="#34d399" fill-opacity="0.16" stroke="#34d399" stroke-opacity="0.45" stroke-width="1"/>
+      <text x="889" y="302.5" text-anchor="middle" fill="#34d399" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10.5" font-weight="700">EXTRACTED 1.0</text>
+      <rect x="954" y="288" width="76" height="22" rx="11" fill="#1e293b"/>
+      <text x="992" y="302.5" text-anchor="middle" fill="#cbd5e1" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10.5" font-weight="600">C1 · rust</text>
+
+      <rect x="832" y="324" width="102" height="44" rx="7" fill="#020617" stroke="#1e293b" stroke-width="1"/>
+      <text x="844" y="341" fill="#94a3b8" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10">In-Degree</text>
+      <text x="844" y="359" fill="#f8fafc" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="14" font-weight="700">5</text>
+
+      <rect x="944" y="324" width="102" height="44" rx="7" fill="#020617" stroke="#1e293b" stroke-width="1"/>
+      <text x="956" y="341" fill="#94a3b8" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10">Out-Degree</text>
+      <text x="956" y="359" fill="#f8fafc" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="14" font-weight="700">14</text>
+
+      <rect x="1056" y="324" width="102" height="44" rx="7" fill="#020617" stroke="#1e293b" stroke-width="1"/>
+      <text x="1068" y="341" fill="#94a3b8" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10">Blast Radius</text>
+      <text x="1068" y="359" fill="#fbbf24" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="14" font-weight="700">28</text>
+
+      <text x="832" y="399" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10" font-weight="700" letter-spacing="0.8">OUTGOING TARGETS</text>
+      
+      <rect x="832" y="414" width="326" height="34" rx="6" fill="#020617" stroke="#1e293b" stroke-width="1"/>
+      <circle cx="845" cy="431" r="3" fill="#34d399"/>
+      <text x="855" y="435" fill="#e2e8f0" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="600">ScipRefResolver</text>
+      <text x="1056" y="434.5" text-anchor="end" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="9.5">Calls</text>
+      <rect x="1068" y="421.5" width="78" height="19" rx="9.5" fill="#34d399" fill-opacity="0.16" stroke="#34d399" stroke-opacity="0.45" stroke-width="0.9"/>
+      <text x="1107" y="434" text-anchor="middle" fill="#34d399" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="9.5" font-weight="700">EXTRACTED</text>
+      <rect x="832" y="455" width="326" height="34" rx="6" fill="#020617" stroke="#1e293b" stroke-width="1"/>
+      <circle cx="845" cy="472" r="3" fill="#34d399"/>
+      <text x="855" y="476" fill="#e2e8f0" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="600">merge_extraction</text>
+      <text x="1056" y="475.5" text-anchor="end" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="9.5">Calls</text>
+      <rect x="1068" y="462.5" width="78" height="19" rx="9.5" fill="#34d399" fill-opacity="0.16" stroke="#34d399" stroke-opacity="0.45" stroke-width="0.9"/>
+      <text x="1107" y="475" text-anchor="middle" fill="#34d399" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="9.5" font-weight="700">EXTRACTED</text>
+      <rect x="832" y="496" width="326" height="34" rx="6" fill="#020617" stroke="#1e293b" stroke-width="1"/>
+      <circle cx="845" cy="513" r="3" fill="#a78bfa"/>
+      <text x="855" y="517" fill="#e2e8f0" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="600">GraphIndex</text>
+      <text x="1056" y="516.5" text-anchor="end" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="9.5">References</text>
+      <rect x="1068" y="503.5" width="78" height="19" rx="9.5" fill="#a78bfa" fill-opacity="0.16" stroke="#a78bfa" stroke-opacity="0.45" stroke-width="0.9"/>
+      <text x="1107" y="516" text-anchor="middle" fill="#a78bfa" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="9.5" font-weight="700">INFERRED</text>
+
+      <rect x="832" y="548" width="158" height="32" rx="6" fill="#38bdf8" fill-opacity="0.14" stroke="#38bdf8" stroke-width="1.2"/>
+      <text x="911" y="568" text-anchor="middle" fill="#38bdf8" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" font-weight="700">Inspect Impact</text>
+      <rect x="1000" y="548" width="158" height="32" rx="6" fill="#1e293b" stroke="#334155" stroke-width="1"/>
+      <text x="1079" y="568" text-anchor="middle" fill="#e2e8f0" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11.5" font-weight="600">Focus Community</text>
+    </g>
+
+    <!-- Bottom Legend -->
+    <g>
+      <rect x="20" y="622" width="446" height="36" rx="8" fill="#0f172a" fill-opacity="0.92" stroke="#334155" stroke-width="1"/>
+      <line x1="36" y1="640" x2="58" y2="640" stroke="#34d399" stroke-width="3" stroke-linecap="round"/>
+      <circle cx="47" cy="640" r="3" fill="#34d399"/>
+      <text x="66" y="644" fill="#34d399" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11" font-weight="700">EXTRACTED</text>
+
+      <line x1="154" y1="640" x2="176" y2="640" stroke="#a78bfa" stroke-width="2.4" stroke-dasharray="4 3" stroke-linecap="round"/>
+      <circle cx="165" cy="640" r="3" fill="#a78bfa"/>
+      <text x="184" y="644" fill="#a78bfa" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11" font-weight="700">INFERRED</text>
+
+      <path d="M 264 643 Q 275 635 286 643" fill="none" stroke="#fbbf24" stroke-width="2.5" stroke-linecap="round"/>
+      <circle cx="275" cy="639" r="3" fill="#fbbf24"/>
+      <text x="294" y="644" fill="#fbbf24" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11" font-weight="700">Bridge</text>
+
+      <circle cx="364" cy="640" r="6" fill="#38bdf8" stroke="#f8fafc" stroke-width="2"/>
+      <text x="378" y="644" fill="#cbd5e1" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="11" font-weight="600">Selected</text>
+    </g>
+
+    <rect x="814" y="622" width="362" height="36" rx="8" fill="#0f172a" fill-opacity="0.92" stroke="#1e293b" stroke-width="1"/>
+    <circle cx="832" cy="640" r="4" fill="#34d399"/>
+    <text x="844" y="644" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10.5">LOD: Community Overview · LatticeBus Synced</text>
+  </g>
+
+  <rect x="2" y="2" width="1196" height="676" rx="14" fill="none" stroke="#1e293b" stroke-width="2"/>
+</svg>

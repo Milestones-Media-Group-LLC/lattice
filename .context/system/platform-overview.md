@@ -1,17 +1,23 @@
 # Platform Overview
 
-`lattice` is a single-binary Rust codebase knowledge-graph engine designed for the Milestones Media Group polyglot monorepo and standalone repositories.
+`lattice` is a single-binary Rust codebase knowledge-graph engine designed for the Milestones Media Group polyglot monorepo and standalone repositories. It is organized as a 4-layer nano-service / microservice / microfrontend architecture across 7 workspace crates (see [Nano-Service Architecture](../../docs/designs/nano-service-architecture.md) and [Architectural Invariants](../standards/invariants.md)).
 
-## Pipeline
+## Workspace Layers (`L0`–`L3`)
 
-1. **Discovery & Parallel Extraction (`lattice-extract`):**
-   - Walks the workspace honoring `.gitignore` via `ignore::WalkBuilder`, skipping build/cache trees (`target`, `node_modules`, `.dart_tool`, `.venv`, `.lattice`, etc.).
-   - Hashes each file with SHA-256 and reuses cached `FileExtraction` entries when unchanged.
-   - Parses changed files in parallel via `rayon` using 7 compiled native `tree-sitter` grammars (Rust, Dart, Go, Python, TypeScript/JS, Protobuf) plus structural Markdown, YAML, and JSON extractors.
-2. **Resolution, Clustering & Analysis (`lattice-graph`):**
-   - Resolves cross-file imports, call sites, inheritance, and documentation links with explicit `EXTRACTED` / `INFERRED` / `AMBIGUOUS` confidence tags.
-   - Runs greedy modularity optimization (Louvain Phase 1) to group nodes into cohesive subsystem communities.
-   - Computes god nodes, surprising cross-community bridges, Tarjan SCC import cycles, callers/callees, shortest paths, and reverse-BFS blast-radius impact reports.
-3. **Artifacts & Agent Serving (`lattice-report`, `lattice-mcp`, `lattice-cli`):**
-   - Emits `graph.json`, `GRAPH_REPORT.md`, and optional zero-CDN interactive `graph.html`.
-   - Serves 11 typed tools over native stdio JSON-RPC 2.0 MCP (`lattice mcp`).
+- **`L0` (`lattice-core`):** Pure Graph IR (`Node`, `Edge`, `GraphSnapshot`, `GraphDiff`, `ExtractionCache`), service contract traits (`FileExtractor`, `CorpusExtractor`, `GraphExporter`), `ServiceDescriptor` / `ServiceRegistry` (`GRAPH_SCHEMA_VERSION`), `validate_provenance` (`INV-01`), and `ServiceBoundary` (`INV-07`).
+- **`L1` (Isolated Domain Nano-Services — depend ONLY on `lattice-core`; `INV-04`):**
+  1. **`lattice-extract`:** `.gitignore`-aware parallel `rayon` + `ignore` walker, `ExtractorRegistry` with Cargo feature-gated native `tree-sitter` grammars (`lang-rust`, `lang-dart`, `lang-go`, `lang-python`, `lang-js-ts`, `lang-proto`), structural `docs-md`/`docs-yaml`/`docs-json` extractors, `SubprocessExtractor` external plugin escape hatch, and three zero-new-dep default-on corpus extractors: `corpus-scip` (`ScipCorpusExtractor` pure-Rust `decode_scip_index` + `meta.scip_symbol` enrichment), `corpus-manifests` (`ManifestCorpusExtractor` parsing `Cargo.toml`, `pubspec.yaml`, `go.mod`, `.proto`), and `corpus-git` (`GitHistoryCorpusExtractor` churn & Jaccard co-change edges), validated with `(content_hash, extractor_id, extractor_version)` cache keys (`INV-08`).
+  2. **`lattice-graph`:** Composable `GraphPipeline` (`PipelinePreset`: `default`, `fast`, `federated`, `scip`), `RefResolver` strategies (`ScipRefResolver`, `LangAwareResolver`, `ManifestRefResolver`, `FederatedRepoResolver`, `HeuristicResolver`), `ClusteringStrategy` implementations (`LouvainPhase1Strategy`, `MultiLevelLouvainStrategy`, `BoundaryClusteringStrategy`), `AnalysisPass` plugins (`GodNodesPass`, `SurprisingBridgesPass`, `ImportCyclesPass`, `BoundaryAuditPass`, `ChurnHotspotsPass`), `SemanticIndex` (deterministic BM25 + structural-centrality search), `SnapshotDiffStrategy` (`DefaultDiffStrategy`), and `QueryEngine`.
+  3. **`lattice-report`:** Zero-I/O `ExporterRegistry` supporting 7 formats (`json`, `markdown`, `html`, `obsidian`, `graphml`, `cypher`, `mermaid`), path-traversal-safe bundle writer, and zero-CDN Shadow-DOM MFE `graph.html` with community LOD overview/drilldown, pan/zoom, repo filtering, and viewport frustum culling.
+  4. **`lattice-mcp`:** Pure JSON-RPC 2.0 `McpServer` router (`handle_jsonrpc`, `serve_stdio`, and pure-std `McpHttpServer` HTTP/SSE transport with optional Bearer auth and CORS) and `McpToolModule` trait executing every tool call inside `ServiceBoundary::run` with zero coupling to sibling L1 crates.
+- **`L2` (Host Composition & Thin CLI Shell):**
+  - **`lattice-app`:** `LatticeApp` unified host wiring all L1 nano-services into `ServiceRegistry`, `CachedGraphHost` (`canonical_path`, `modified`, `len` invalidation), `verify_context::run_verify_context`, `federation` (`discover_monorepo_subrepos`, `parse_repo_spec`, `run_federated_build`), `watch` / `watch_adaptive` (`AdaptiveDirTreeBackend` with dir-mtime caching + backoff), `scip_runner` (language indexer discovery & SCIP merging), `pr_impact` (PR risk & GFM blast-radius reporting), and 9 `McpToolModule`s exposing 19 typed MCP tools.
+  - **`lattice-cli`:** Thin `clap` shell (`build`, `watch`, `federate`, `search`, `scip`, `pr-impact`, `query`, `callers`, `callees`, `impact`, `path`, `explain`, `report`, `diff`, `services`, `mcp`, `verify-context`).
+- **`L3` (Microfrontends):**
+  - **Static Shadow-DOM MFE (`graph.html`):** Thin host shell + `LatticeBus` (`select-node`, `focus-community`, `show-impact`, `show-diff`) + 4 isolated Shadow-DOM panels (`<lattice-canvas>` with LOD overview/drilldown and frustum culling, `<lattice-communities>`, `<lattice-impact>`, `<lattice-diff>`), each wrapped in a `.fault-boundary`.
+  - **External `flutter_mfe` Integration:** Headless `lattice mcp` (stdio or `--http`) / `graph.json` data plane for external Flutter host applications.
+
+## Continuous Integration
+
+- [`ci.yml`](../../.github/workflows/ci.yml) (`Lattice CI`): `cargo fmt --check`, `RUSTFLAGS="-D warnings" cargo test --workspace --locked`, `lattice-extract` feature matrix (`lang-rust`, `docs-md`, `corpus-scip`, `corpus-manifests`, `corpus-git`), `INV-04` L1 isolation via `cargo tree`, and dogfood (`verify-context` + self-graph artifact).
+- [`pr-policy.yml`](../../.github/workflows/pr-policy.yml) (`PR Branch Policy`): Modified Git Flow promotion-source validation.

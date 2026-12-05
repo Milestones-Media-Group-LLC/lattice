@@ -1,0 +1,333 @@
+name: Lattice Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      rc_tag:
+        description: "Hardened release candidate tag (vX.Y.Z-rc.N) or 'latest'"
+        required: false
+        default: "latest"
+        type: string
+      promote:
+        description: "Promote this exact hardened RC commit to a stable vX.Y.Z release"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: lattice-release
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  resolve:
+    name: Resolve hardened commit & release version
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.resolve.outputs.sha }}
+      rc_tag: ${{ steps.resolve.outputs.rc_tag }}
+      version: ${{ steps.resolve.outputs.version }}
+      release_tag: ${{ steps.resolve.outputs.release_tag }}
+      release_version: ${{ steps.resolve.outputs.release_version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: resolve
+        env:
+          RC_INPUT: ${{ inputs.rc_tag }}
+          PROMOTE: ${{ inputs.promote }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git fetch origin main:refs/remotes/origin/main integration:refs/remotes/origin/integration --tags --force
+          rc_input="${RC_INPUT:-latest}"
+          kv="$(python3 scripts/release_version.py resolve-rc "$rc_input" --main-ref origin/main)"
+          rc_tag=""
+          version=""
+          sha=""
+          while IFS='=' read -r k v; do
+            case "$k" in
+              tag) rc_tag="$v" ;;
+              version) version="$v" ;;
+              sha) sha="$v" ;;
+            esac
+          done <<<"$kv"
+
+          [[ -n "$rc_tag" && -n "$version" && -n "$sha" ]]
+
+          has_hardening_success() {
+            local branch="$1"
+            local target_sha="$2"
+            local cnt
+            cnt="$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/hardening.yml/runs" \
+              -f branch="$branch" -f event=push -f head_sha="$target_sha" -f status=completed \
+              --jq '[.workflow_runs[] | select(.conclusion == "success")] | length' 2>/dev/null || echo 0)"
+            [[ "$cnt" =~ ^[1-9][0-9]*$ ]]
+          }
+
+          certified="false"
+          if has_hardening_success main "$sha"; then
+            certified="true"
+          elif has_hardening_success integration "$sha"; then
+            certified="true"
+          else
+            p2="$(git rev-parse "${sha}^2" 2>/dev/null || true)"
+            if [[ -n "$p2" ]] && [[ "$(git rev-parse "${sha}^{tree}")" == "$(git rev-parse "${p2}^{tree}")" ]]; then
+              if has_hardening_success integration "$p2"; then
+                certified="true"
+              fi
+            fi
+          fi
+
+          if [[ "$certified" != "true" ]]; then
+            echo "error: commit $sha (nor an identical-tree integration parent) has a successful push hardening run" >&2
+            exit 1
+          fi
+
+          if [[ "$PROMOTE" == "true" ]]; then
+            release_tag="v$version"
+          else
+            release_tag="$rc_tag"
+          fi
+          release_version="${release_tag#v}"
+
+          {
+            echo "sha=$sha"
+            echo "rc_tag=$rc_tag"
+            echo "version=$version"
+            echo "release_tag=$release_tag"
+            echo "release_version=$release_version"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: resolve
+    name: Build Lattice (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            archive_ext: tar.gz
+            bin_name: lattice
+            native_smoke: "true"
+          - os: ubuntu-latest
+            target: aarch64-unknown-linux-gnu
+            archive_ext: tar.gz
+            bin_name: lattice
+            native_smoke: "false"
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            archive_ext: tar.gz
+            bin_name: lattice
+            native_smoke: "true"
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            archive_ext: tar.gz
+            bin_name: lattice
+            native_smoke: "false"
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            archive_ext: zip
+            bin_name: lattice.exe
+            native_smoke: "true"
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+      - name: Install aarch64 Linux cross-compiler
+        if: matrix.target == 'aarch64-unknown-linux-gnu'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu libc6-dev-arm64-cross
+      - name: Build release binary
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          RUSTFLAGS: -D warnings
+          LATTICE_VERSION: ${{ needs.resolve.outputs.release_version }}
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
+          CC_aarch64_unknown_linux_gnu: aarch64-linux-gnu-gcc
+          AR_aarch64_unknown_linux_gnu: aarch64-linux-gnu-ar
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
+        run: |
+          set -euo pipefail
+          cargo build --locked --release --target "$TARGET" --bin lattice
+      - name: Smoke test compiled binary
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          BIN_NAME: ${{ matrix.bin_name }}
+          NATIVE_SMOKE: ${{ matrix.native_smoke }}
+          RELEASE_VERSION: ${{ needs.resolve.outputs.release_version }}
+        run: |
+          set -euo pipefail
+          bin="target/$TARGET/release/$BIN_NAME"
+          test -s "$bin"
+          if [[ "$NATIVE_SMOKE" == "true" ]]; then
+            actual_ver="$("$bin" --version)"
+            echo "Built binary reported: $actual_ver"
+            grep -Fq "$RELEASE_VERSION" <<<"$actual_ver"
+            "$bin" services >/dev/null
+          else
+            file "$bin"
+          fi
+      - name: Package tar.gz archive
+        if: matrix.archive_ext == 'tar.gz'
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          BIN_NAME: ${{ matrix.bin_name }}
+          RELEASE_TAG: ${{ needs.resolve.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+          stage="$(mktemp -d)"
+          trap 'rm -rf "$stage"' EXIT
+          cp "target/$TARGET/release/$BIN_NAME" README.md LICENSE "$stage/"
+          chmod 0755 "$stage/$BIN_NAME"
+          archive="lattice-${RELEASE_TAG}-${TARGET}.tar.gz"
+          tar -C "$stage" -czf "$archive" "$BIN_NAME" README.md LICENSE
+          tar -tzf "$archive"
+      - name: Package Windows zip archive
+        if: matrix.archive_ext == 'zip'
+        shell: pwsh
+        env:
+          TARGET: ${{ matrix.target }}
+          BIN_NAME: ${{ matrix.bin_name }}
+          RELEASE_TAG: ${{ needs.resolve.outputs.release_tag }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $stage = Join-Path ([System.IO.Path]::GetTempPath()) ("lattice-stage-" + [System.Guid]::NewGuid().ToString("N"))
+          New-Item -ItemType Directory -Path $stage | Out-Null
+          try {
+            Copy-Item "target/$env:TARGET/release/$env:BIN_NAME" -Destination (Join-Path $stage $env:BIN_NAME)
+            Copy-Item "README.md" -Destination (Join-Path $stage "README.md")
+            Copy-Item "LICENSE" -Destination (Join-Path $stage "LICENSE")
+            $archive = "lattice-$($env:RELEASE_TAG)-$($env:TARGET).zip"
+            Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $archive -Force
+            if (-not (Test-Path $archive) -or ((Get-Item $archive).Length -le 0)) {
+              throw "Failed to create non-empty Windows archive $archive"
+            }
+          } finally {
+            Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.target }}
+          path: lattice-*.${{ matrix.archive_ext }}
+          if-no-files-found: error
+
+  publish:
+    name: Verify checksums, Homebrew formula & publish GitHub Release
+    needs: [resolve, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Generate checksums, update formula, and publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.resolve.outputs.sha }}
+          RC_TAG: ${{ needs.resolve.outputs.rc_tag }}
+          VERSION: ${{ needs.resolve.outputs.version }}
+          RELEASE_TAG: ${{ needs.resolve.outputs.release_tag }}
+          PROMOTE: ${{ inputs.promote }}
+        run: |
+          set -euo pipefail
+          required_archives=(
+            "lattice-${RELEASE_TAG}-x86_64-unknown-linux-gnu.tar.gz"
+            "lattice-${RELEASE_TAG}-aarch64-unknown-linux-gnu.tar.gz"
+            "lattice-${RELEASE_TAG}-aarch64-apple-darwin.tar.gz"
+            "lattice-${RELEASE_TAG}-x86_64-apple-darwin.tar.gz"
+            "lattice-${RELEASE_TAG}-x86_64-pc-windows-msvc.zip"
+          )
+          for f in "${required_archives[@]}"; do
+            if [[ ! -s "dist/$f" ]]; then
+              echo "error: missing expected release archive dist/$f" >&2
+              exit 1
+            fi
+          done
+
+          (
+            cd dist
+            LC_ALL=C sha256sum "${required_archives[@]}" > SHA256SUMS.txt
+            sha256sum -c SHA256SUMS.txt
+          )
+
+          cp packaging/homebrew/lattice.rb dist/lattice.rb
+          python3 scripts/update_homebrew_formula.py \
+            --version "$RELEASE_TAG" \
+            --checksums dist/SHA256SUMS.txt \
+            --formula dist/lattice.rb
+
+          cp scripts/install.sh dist/install.sh
+          chmod +x dist/install.sh
+
+          git fetch origin --tags --force
+          args=(--prerelease)
+          if [[ "$PROMOTE" == "true" ]]; then
+            args=()
+            if git show-ref --verify --quiet "refs/tags/$RELEASE_TAG"; then
+              actual_sha="$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")"
+              if [[ "$actual_sha" != "$SHA" ]]; then
+                echo "error: tag $RELEASE_TAG points to $actual_sha, expected $SHA" >&2
+                exit 1
+              fi
+            else
+              git config user.name 'github-actions[bot]'
+              git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+              git tag -a "$RELEASE_TAG" -m "Lattice $RELEASE_TAG" "$SHA"
+              git push origin "refs/tags/$RELEASE_TAG"
+            fi
+          fi
+
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "Release $RELEASE_TAG already exists; refusing to overwrite published assets."
+            exit 0
+          fi
+
+          gh release create "$RELEASE_TAG" \
+            --verify-tag \
+            --title "Lattice $RELEASE_TAG" \
+            --generate-notes \
+            "${args[@]}" \
+            dist/*
+
+          release_kind="Microrelease Candidate (Prerelease)"
+          if [[ "$PROMOTE" == "true" ]]; then
+            release_kind="Stable Release"
+          fi
+
+          {
+            echo "### Published Lattice $RELEASE_TAG"
+            echo ""
+            echo "- **Source RC:** \`$RC_TAG\` (\`$SHA\`)"
+            echo "- **Type:** $release_kind"
+            echo "- **Assets:** 5 platform binaries (\`linux x86_64/aarch64\`, \`macOS arm64/x86_64\`, \`Windows x86_64\`), \`SHA256SUMS.txt\`, \`lattice.rb\`, \`install.sh\`"
+          } >> "$GITHUB_STEP_SUMMARY"

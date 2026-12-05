@@ -7,68 +7,177 @@ nodes:
     files:
       - crates/lattice-core/Cargo.toml
       - crates/lattice-core/src/lib.rs
-    related: [lattice_extract, lattice_graph, lattice_report, lattice_mcp, lattice_cli]
+      - crates/lattice-core/src/service.rs
+    related: [lattice_extract, lattice_graph, lattice_report, lattice_mcp, lattice_app, lattice_cli]
     tests:
       - crates/lattice-core/src/lib.rs
-    contracts: [graph_ir_schema]
+    contracts: [graph_ir_schema, service_contracts]
 
   - id: lattice_extract
     path: crates/lattice-extract
     files:
       - crates/lattice-extract/Cargo.toml
       - crates/lattice-extract/src/lib.rs
-      - crates/lattice-extract/src/ast.rs
-      - crates/lattice-extract/src/docs.rs
-    related: [lattice_core, lattice_graph, lattice_mcp, lattice_cli]
+      - crates/lattice-extract/src/extractors/mod.rs
+      - crates/lattice-extract/src/extractors/support.rs
+      - crates/lattice-extract/src/extractors/rust.rs
+      - crates/lattice-extract/src/extractors/dart.rs
+      - crates/lattice-extract/src/extractors/go.rs
+      - crates/lattice-extract/src/extractors/python.rs
+      - crates/lattice-extract/src/extractors/js_ts.rs
+      - crates/lattice-extract/src/extractors/proto.rs
+      - crates/lattice-extract/src/extractors/markdown.rs
+      - crates/lattice-extract/src/extractors/yaml.rs
+      - crates/lattice-extract/src/extractors/json.rs
+      - crates/lattice-extract/src/extractors/subprocess.rs
+      - crates/lattice-extract/src/extractors/scip.rs
+      - crates/lattice-extract/src/extractors/manifest.rs
+      - crates/lattice-extract/src/extractors/git.rs
+    related: [lattice_core, lattice_app]
     tests:
       - crates/lattice-extract/src/lib.rs
-    contracts: [graph_ir_schema, extractor_pipeline]
+      - crates/lattice-extract/src/extractors/scip.rs
+      - crates/lattice-extract/src/extractors/manifest.rs
+      - crates/lattice-extract/src/extractors/git.rs
+    contracts: [graph_ir_schema, service_contracts, extractor_pipeline, scip_ingestion, manifest_cross_repo, git_history_and_search]
 
   - id: lattice_graph
     path: crates/lattice-graph
     files:
       - crates/lattice-graph/Cargo.toml
       - crates/lattice-graph/src/lib.rs
-    related: [lattice_core, lattice_extract, lattice_report, lattice_mcp, lattice_cli]
+      - crates/lattice-graph/src/index.rs
+      - crates/lattice-graph/src/resolvers.rs
+      - crates/lattice-graph/src/manifest_resolver.rs
+      - crates/lattice-graph/src/clustering.rs
+      - crates/lattice-graph/src/passes.rs
+      - crates/lattice-graph/src/semantic.rs
+      - crates/lattice-graph/src/diff.rs
+      - crates/lattice-graph/src/pipeline.rs
+      - crates/lattice-graph/src/query.rs
+    related: [lattice_core, lattice_app]
     tests:
       - crates/lattice-graph/src/lib.rs
-    contracts: [graph_ir_schema, query_and_clustering]
+      - crates/lattice-graph/src/manifest_resolver.rs
+      - crates/lattice-graph/src/passes.rs
+      - crates/lattice-graph/src/semantic.rs
+    contracts: [graph_ir_schema, service_contracts, query_and_clustering, manifest_cross_repo, git_history_and_search]
 
   - id: lattice_report
     path: crates/lattice-report
     files:
       - crates/lattice-report/Cargo.toml
       - crates/lattice-report/src/lib.rs
-    related: [lattice_core, lattice_mcp, lattice_cli]
+      - crates/lattice-report/src/registry.rs
+      - crates/lattice-report/src/exporters/mod.rs
+      - crates/lattice-report/src/exporters/json.rs
+      - crates/lattice-report/src/exporters/markdown.rs
+      - crates/lattice-report/src/exporters/html.rs
+      - crates/lattice-report/src/exporters/obsidian.rs
+      - crates/lattice-report/src/exporters/graphml.rs
+      - crates/lattice-report/src/exporters/cypher.rs
+      - crates/lattice-report/src/exporters/mermaid.rs
+    related: [lattice_core, lattice_app]
     tests:
       - crates/lattice-report/src/lib.rs
-    contracts: [graph_ir_schema, report_exports]
+      - crates/lattice-report/src/exporters/html.rs
+    contracts: [graph_ir_schema, service_contracts, report_exports, adaptive_watch_and_lod_ui]
 
   - id: lattice_mcp
     path: crates/lattice-mcp
     files:
       - crates/lattice-mcp/Cargo.toml
       - crates/lattice-mcp/src/lib.rs
-    related: [lattice_core, lattice_extract, lattice_graph, lattice_report, lattice_cli]
+      - crates/lattice-mcp/src/http.rs
+    related: [lattice_core, lattice_app, lattice_cli]
     tests:
       - crates/lattice-mcp/src/lib.rs
-    contracts: [mcp_stdio_protocol]
+      - crates/lattice-mcp/src/http.rs
+    contracts: [service_contracts, mcp_stdio_protocol, http_mcp_and_pr_impact]
+
+  - id: lattice_app
+    path: crates/lattice-app
+    files:
+      - crates/lattice-app/Cargo.toml
+      - crates/lattice-app/src/lib.rs
+      - crates/lattice-app/src/mcp_modules.rs
+      - crates/lattice-app/src/verify_context.rs
+      - crates/lattice-app/src/federation.rs
+      - crates/lattice-app/src/watch.rs
+      - crates/lattice-app/src/watch_adaptive.rs
+      - crates/lattice-app/src/scip_runner.rs
+      - crates/lattice-app/src/pr_impact.rs
+    related: [lattice_core, lattice_extract, lattice_graph, lattice_report, lattice_mcp, lattice_cli]
+    tests:
+      - crates/lattice-app/src/lib.rs
+      - crates/lattice-app/src/federation.rs
+      - crates/lattice-app/src/watch.rs
+      - crates/lattice-app/src/watch_adaptive.rs
+      - crates/lattice-app/src/scip_runner.rs
+      - crates/lattice-app/src/pr_impact.rs
+    contracts: [service_contracts, app_composition_shell, mcp_stdio_protocol, monorepo_federation, watch_mode, scip_orchestration, adaptive_watch_and_lod_ui, http_mcp_and_pr_impact]
 
   - id: lattice_cli
     path: crates/lattice-cli
     files:
       - crates/lattice-cli/Cargo.toml
       - crates/lattice-cli/src/main.rs
-      - crates/lattice-cli/src/verify_context.rs
-    related: [lattice_core, lattice_extract, lattice_graph, lattice_report, lattice_mcp, taskfile]
+    related: [lattice_core, lattice_mcp, lattice_app, taskfile]
     tests: []
-    contracts: [mcp_stdio_protocol, report_exports]
+    contracts: [app_composition_shell, mcp_stdio_protocol, http_mcp_and_pr_impact, scip_orchestration]
 
   - id: taskfile
     path: Taskfile.yml
     files:
       - Taskfile.yml
       - Cargo.toml
-    related: [lattice_cli]
+      - VERSION
+      - README.md
+      - docs/designs/nano-service-architecture.md
+    related: [lattice_cli, lattice_app]
     tests: []
-    contracts: [report_exports]
+    contracts: [report_exports, app_composition_shell, ci_gate]
+
+  - id: ci_workflows
+    path: .github/workflows
+    files:
+      - .github/workflows/ci.yml
+      - .github/workflows/pr-policy.yml
+      - .github/workflows/hardening.yml
+      - .github/workflows/rc-autotag.yml
+      - .github/workflows/release.yml
+      - .github/rulesets/integration.json
+      - .github/rulesets/main.json
+      - .context/orchestration/workflow.md
+      - scripts/release_version.py
+      - scripts/update_homebrew_formula.py
+      - scripts/install.sh
+      - scripts/configure_github.sh
+      - packaging/homebrew/lattice.rb
+    related: [taskfile, lattice_cli, lattice_extract]
+    tests:
+      - scripts/release_version.py
+      - scripts/update_homebrew_formula.py
+      - crates/lattice-cli/src/main.rs
+    contracts: [ci_gate]
+
+  - id: developer_docs
+    path: docs
+    files:
+      - README.md
+      - CONTRIBUTING.md
+      - docs/branding.md
+      - docs/getting-started.md
+      - docs/cli-reference.md
+      - docs/mcp-and-agents.md
+      - docs/monorepos-and-ci.md
+      - docs/extending-lattice.md
+      - docs/designs/nano-service-architecture.md
+      - docs/assets/lattice-banner.svg
+      - docs/assets/lattice-mark.svg
+      - docs/assets/lattice-pipeline.svg
+      - docs/assets/lattice-explorer-preview.svg
+      - docs/assets/lattice-social-preview.png
+    related: [taskfile, lattice_cli, lattice_app]
+    tests: []
+    contracts: [app_composition_shell, mcp_stdio_protocol]

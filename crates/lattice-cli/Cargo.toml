@@ -11,11 +11,7 @@ path = "src/main.rs"
 [dependencies]
 anyhow.workspace = true
 clap.workspace = true
+lattice-app.workspace = true
 lattice-core.workspace = true
-lattice-extract.workspace = true
-lattice-graph.workspace = true
 lattice-mcp.workspace = true
-lattice-report.workspace = true
-serde.workspace = true
 serde_json.workspace = true
-serde_yaml.workspace = true

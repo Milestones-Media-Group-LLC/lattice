@@ -1,18 +1,10 @@
 use anyhow::{Context, Result};
-use serde::{Deserialize, Serialize};
+use lattice_core::VerifyContextReport;
 use serde_yaml::Value;
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct VerifyContextReport {
-    pub ok: bool,
-    pub yaml_files_checked: usize,
-    pub markdown_files_checked: usize,
-    pub errors: Vec<String>,
-}
 
 pub fn run_verify_context(root: &Path) -> Result<VerifyContextReport> {
     let mut errors = Vec::new();
