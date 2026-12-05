@@ -4,21 +4,44 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+ast-core = ["dep:tree-sitter"]
+lang-rust = ["ast-core", "dep:tree-sitter-rust"]
+lang-dart = ["ast-core", "dep:tree-sitter-dart"]
+lang-go = ["ast-core", "dep:tree-sitter-go"]
+lang-python = ["ast-core", "dep:tree-sitter-python"]
+lang-js-ts = ["ast-core", "dep:tree-sitter-typescript", "dep:tree-sitter-javascript"]
+lang-proto = ["ast-core", "dep:tree-sitter-proto"]
+docs-md = []
+docs-yaml = ["dep:serde_yaml"]
+docs-json = []
+default = [
+    "lang-rust",
+    "lang-dart",
+    "lang-go",
+    "lang-python",
+    "lang-js-ts",
+    "lang-proto",
+    "docs-md",
+    "docs-yaml",
+    "docs-json",
+]
+
 [dependencies]
 anyhow.workspace = true
 ignore.workspace = true
 lattice-core.workspace = true
 rayon.workspace = true
 serde_json.workspace = true
-serde_yaml.workspace = true
-tree-sitter.workspace = true
-tree-sitter-dart.workspace = true
-tree-sitter-go.workspace = true
-tree-sitter-javascript.workspace = true
-tree-sitter-proto.workspace = true
-tree-sitter-python.workspace = true
-tree-sitter-rust.workspace = true
-tree-sitter-typescript.workspace = true
+serde_yaml = { workspace = true, optional = true }
+tree-sitter = { workspace = true, optional = true }
+tree-sitter-dart = { workspace = true, optional = true }
+tree-sitter-go = { workspace = true, optional = true }
+tree-sitter-javascript = { workspace = true, optional = true }
+tree-sitter-proto = { workspace = true, optional = true }
+tree-sitter-python = { workspace = true, optional = true }
+tree-sitter-rust = { workspace = true, optional = true }
+tree-sitter-typescript = { workspace = true, optional = true }
 
 [dev-dependencies]
 tempfile.workspace = true
