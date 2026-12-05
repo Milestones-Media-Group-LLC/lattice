@@ -1,0 +1,143 @@
+name: Lattice CI
+
+on:
+  pull_request:
+  push:
+    branches: [integration, main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  fmt:
+    name: Format (cargo fmt)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - name: cargo fmt --check
+        run: cargo fmt --all -- --check
+
+  test:
+    name: Workspace tests (-D warnings)
+    runs-on: ubuntu-latest
+    env:
+      RUSTFLAGS: -D warnings
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - name: cargo test --workspace
+        run: cargo test --workspace --locked
+
+  features:
+    name: lattice-extract feature isolation (${{ matrix.feature }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        feature: [lang-rust, docs-md, corpus-scip]
+    env:
+      RUSTFLAGS: -D warnings
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: features-${{ matrix.feature }}
+      - name: cargo test -p lattice-extract --no-default-features --features ${{ matrix.feature }}
+        env:
+          FEATURE: ${{ matrix.feature }}
+        run: cargo test -p lattice-extract --locked --no-default-features --features "$FEATURE"
+
+  isolation:
+    name: Crate dependency isolation (INV-04)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - name: Assert L1 crates never depend on sibling L1 crates
+        shell: bash
+        run: |
+          set -euo pipefail
+          l1=(lattice-extract lattice-graph lattice-report lattice-mcp)
+
+          direct_lattice_deps() {
+            # Skip the crate's own root line; keep only direct lattice-* deps.
+            cargo tree -p "$1" --locked --depth 1 -e normal --prefix none \
+              | tail -n +2 \
+              | awk '{print $1}' \
+              | grep -E '^lattice-' \
+              | sort -u || true
+          }
+
+          status=0
+          for crate in "${l1[@]}"; do
+            deps="$(direct_lattice_deps "$crate")"
+            echo "::group::$crate direct lattice-* deps"
+            echo "${deps:-<none>}"
+            echo "::endgroup::"
+            for other in "${l1[@]}"; do
+              [[ "$other" == "$crate" ]] && continue
+              if grep -qx "$other" <<<"$deps"; then
+                echo "::error::INV-04 violation: $crate depends on sibling L1 crate $other"
+                status=1
+              fi
+            done
+          done
+
+          # lattice-cli must depend directly only on the lattice-* crates
+          # declared in crates/lattice-cli/Cargo.toml.
+          expected="$(printf '%s\n' lattice-app lattice-core lattice-mcp | sort -u)"
+          actual="$(direct_lattice_deps lattice-cli)"
+          echo "lattice-cli direct lattice-* deps:"
+          echo "$actual"
+          if [[ "$actual" != "$expected" ]]; then
+            echo "::error::lattice-cli direct lattice-* deps drifted. Expected: $(echo $expected) Actual: $(echo $actual)"
+            status=1
+          fi
+
+          exit "$status"
+
+  dogfood:
+    name: Dogfood (verify-context + self-graph)
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - name: Build release binary into bin/lattice
+        run: |
+          mkdir -p bin
+          cargo build --release --locked --bin lattice
+          cp target/release/lattice bin/lattice
+      - name: Verify .context/
+        run: ./bin/lattice verify-context --root .
+      - name: Build self knowledge graph
+        run: ./bin/lattice build . --out .lattice --html --format json,markdown,html,obsidian,graphml,cypher,mermaid
+      - name: Upload .lattice artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: lattice-self-graph
+          path: .lattice
+          if-no-files-found: error
+          include-hidden-files: true
