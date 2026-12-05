@@ -306,6 +306,28 @@ fn prefix_extraction(repo_name: &str, ext: &mut FileExtraction) {
     for node in &mut ext.nodes {
         node.id = prefix_node_id(repo_name, &node.id);
         node.source_file = prefix_rel_path(repo_name, &node.source_file);
+        if let Some(pkg_root) = node
+            .meta
+            .get("package_root")
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
+        {
+            node.meta.insert(
+                "package_root".to_string(),
+                serde_json::json!(prefix_rel_path(repo_name, &pkg_root)),
+            );
+        }
+        if let Some(manifest_path) = node
+            .meta
+            .get("manifest_path")
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
+        {
+            node.meta.insert(
+                "manifest_path".to_string(),
+                serde_json::json!(prefix_rel_path(repo_name, &manifest_path)),
+            );
+        }
         node.meta
             .insert("repo".to_string(), serde_json::json!(repo_name));
     }

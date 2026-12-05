@@ -11,6 +11,7 @@ pub struct GraphIndex {
     pub symbol_ids_by_label: BTreeMap<String, Vec<(String, String)>>,
     pub node_by_id: HashMap<String, usize>,
     pub scip_by_symbol: BTreeMap<String, String>,
+    pub package_by_key: BTreeMap<String, Vec<String>>,
     pub languages: BTreeMap<String, usize>,
     pub total_files: usize,
     pub has_repo_meta: bool,
@@ -69,6 +70,7 @@ impl GraphIndex {
         let mut node_by_id: HashMap<String, usize> = HashMap::with_capacity(raw_nodes.len());
         let mut symbol_ids_by_label: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
         let mut scip_by_symbol: BTreeMap<String, String> = BTreeMap::new();
+        let mut package_by_key: BTreeMap<String, Vec<String>> = BTreeMap::new();
         let mut has_repo_meta = false;
 
         for (idx, node) in raw_nodes.iter().enumerate() {
@@ -84,6 +86,17 @@ impl GraphIndex {
                     .entry(scip.to_string())
                     .or_insert_with(|| node.id.clone());
             }
+            if let Some(eco) = node.meta.get("package_ecosystem").and_then(|v| v.as_str()) {
+                if let Some(name) = node
+                    .meta
+                    .get("package_name_norm")
+                    .or_else(|| node.meta.get("package_name"))
+                    .and_then(|v| v.as_str())
+                {
+                    let key = format!("{eco}:{name}");
+                    package_by_key.entry(key).or_default().push(node.id.clone());
+                }
+            }
             if node.meta.contains_key("repo") {
                 has_repo_meta = true;
             }
@@ -97,6 +110,10 @@ impl GraphIndex {
             cands.sort();
             cands.dedup();
         }
+        for ids in package_by_key.values_mut() {
+            ids.sort();
+            ids.dedup();
+        }
 
         Self {
             nodes: raw_nodes,
@@ -105,6 +122,7 @@ impl GraphIndex {
             symbol_ids_by_label,
             node_by_id,
             scip_by_symbol,
+            package_by_key,
             languages,
             total_files: extractions.len(),
             has_repo_meta,
@@ -141,6 +159,17 @@ impl GraphIndex {
 
     pub fn scip_target(&self, scip_symbol: &str) -> Option<&str> {
         self.scip_by_symbol.get(scip_symbol).map(String::as_str)
+    }
+
+    pub fn package_targets(&self, key: &str) -> Option<&[String]> {
+        self.package_by_key.get(key).map(Vec::as_slice)
+    }
+
+    pub fn package_nodes(&self) -> Vec<&Node> {
+        self.nodes
+            .iter()
+            .filter(|n| n.meta.contains_key("package_ecosystem"))
+            .collect()
     }
 
     pub fn index_by_id(&self) -> &HashMap<String, usize> {
