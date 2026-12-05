@@ -1,3 +1,7 @@
+pub mod http;
+
+pub use http::{McpHttpConfig, McpHttpServer};
+
 use anyhow::{anyhow, Result};
 use lattice_core::{
     contract_version_satisfies, ServiceBoundary, ServiceDescriptor, ServiceKind,
@@ -48,6 +52,18 @@ impl McpServer {
             contract_req: format!("^{GRAPH_SCHEMA_VERSION}"),
             priority: 0,
             capabilities: self.specs.keys().cloned().collect(),
+        }
+    }
+
+    /// Service descriptor identifying this MCP HTTP/SSE transport instance.
+    pub fn http_descriptor(&self) -> ServiceDescriptor {
+        ServiceDescriptor {
+            id: "transport.mcp.http".to_string(),
+            kind: ServiceKind::Transport,
+            version: env!("CARGO_PKG_VERSION").to_string(),
+            contract_req: format!("^{GRAPH_SCHEMA_VERSION}"),
+            priority: 5,
+            capabilities: vec!["http".into(), "sse".into(), "jsonrpc".into()],
         }
     }
 
@@ -143,6 +159,88 @@ impl McpServer {
         }
     }
 
+    /// Dispatch a single parsed JSON-RPC 2.0 request object (`Ok(None)` for notifications).
+    pub fn handle_jsonrpc(&self, req: &Value) -> Result<Option<Value>> {
+        let id = req.get("id").cloned();
+        let method = req.get("method").and_then(|m| m.as_str()).unwrap_or("");
+        let params = req.get("params").cloned().unwrap_or_else(|| json!({}));
+
+        if id.is_none() || id.as_ref() == Some(&Value::Null) {
+            return Ok(None);
+        }
+        let req_id = id.unwrap();
+
+        let response = match method {
+            "initialize" => {
+                let client_ver = params
+                    .get("protocolVersion")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or(DEFAULT_PROTOCOL_VERSION);
+                let negotiated = match client_ver {
+                    "2024-11-05" | "2025-03-26" | "2025-06-18" => client_ver,
+                    _ => DEFAULT_PROTOCOL_VERSION,
+                };
+                json!({
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "result": {
+                        "protocolVersion": negotiated,
+                        "capabilities": { "tools": { "listChanged": false } },
+                        "serverInfo": {
+                            "name": "lattice",
+                            "version": env!("CARGO_PKG_VERSION")
+                        }
+                    }
+                })
+            }
+            "ping" => json!({ "jsonrpc": "2.0", "id": req_id, "result": {} }),
+            "tools/list" => json!({
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": { "tools": self.tool_list() }
+            }),
+            "tools/call" => {
+                let name = params
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default();
+                let args = params
+                    .get("arguments")
+                    .cloned()
+                    .unwrap_or_else(|| json!({}));
+                match self.call_tool(name, &args) {
+                    Ok(payload) => json!({
+                        "jsonrpc": "2.0",
+                        "id": req_id,
+                        "result": {
+                            "content": [{
+                                "type": "text",
+                                "text": serde_json::to_string_pretty(&payload)?
+                            }],
+                            "structuredContent": payload,
+                            "isError": false
+                        }
+                    }),
+                    Err(e) => json!({
+                        "jsonrpc": "2.0",
+                        "id": req_id,
+                        "result": {
+                            "content": [{ "type": "text", "text": e.to_string() }],
+                            "isError": true
+                        }
+                    }),
+                }
+            }
+            _ => json!({
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "error": { "code": -32601, "message": format!("method not found: {method}") }
+            }),
+        };
+
+        Ok(Some(response))
+    }
+
     /// Native stdio JSON-RPC 2.0 MCP server loop.
     pub fn serve_stdio<R: BufRead, W: Write>(&self, mut reader: R, mut writer: W) -> Result<()> {
         let mut line = String::new();
@@ -170,84 +268,9 @@ impl McpServer {
                 }
             };
 
-            let id = req.get("id").cloned();
-            let method = req.get("method").and_then(|m| m.as_str()).unwrap_or("");
-            let params = req.get("params").cloned().unwrap_or_else(|| json!({}));
-
-            if id.is_none() || id.as_ref() == Some(&Value::Null) {
-                continue;
+            if let Some(response) = self.handle_jsonrpc(&req)? {
+                write_json_line(&mut writer, &response)?;
             }
-            let req_id = id.unwrap();
-
-            let response = match method {
-                "initialize" => {
-                    let client_ver = params
-                        .get("protocolVersion")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or(DEFAULT_PROTOCOL_VERSION);
-                    let negotiated = match client_ver {
-                        "2024-11-05" | "2025-03-26" | "2025-06-18" => client_ver,
-                        _ => DEFAULT_PROTOCOL_VERSION,
-                    };
-                    json!({
-                        "jsonrpc": "2.0",
-                        "id": req_id,
-                        "result": {
-                            "protocolVersion": negotiated,
-                            "capabilities": { "tools": { "listChanged": false } },
-                            "serverInfo": {
-                                "name": "lattice",
-                                "version": env!("CARGO_PKG_VERSION")
-                            }
-                        }
-                    })
-                }
-                "ping" => json!({ "jsonrpc": "2.0", "id": req_id, "result": {} }),
-                "tools/list" => json!({
-                    "jsonrpc": "2.0",
-                    "id": req_id,
-                    "result": { "tools": self.tool_list() }
-                }),
-                "tools/call" => {
-                    let name = params
-                        .get("name")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or_default();
-                    let args = params
-                        .get("arguments")
-                        .cloned()
-                        .unwrap_or_else(|| json!({}));
-                    match self.call_tool(name, &args) {
-                        Ok(payload) => json!({
-                            "jsonrpc": "2.0",
-                            "id": req_id,
-                            "result": {
-                                "content": [{
-                                    "type": "text",
-                                    "text": serde_json::to_string_pretty(&payload)?
-                                }],
-                                "structuredContent": payload,
-                                "isError": false
-                            }
-                        }),
-                        Err(e) => json!({
-                            "jsonrpc": "2.0",
-                            "id": req_id,
-                            "result": {
-                                "content": [{ "type": "text", "text": e.to_string() }],
-                                "isError": true
-                            }
-                        }),
-                    }
-                }
-                _ => json!({
-                    "jsonrpc": "2.0",
-                    "id": req_id,
-                    "error": { "code": -32601, "message": format!("method not found: {method}") }
-                }),
-            };
-
-            write_json_line(&mut writer, &response)?;
         }
 
         Ok(())
@@ -573,5 +596,48 @@ mod tests {
 
         assert!(opt_bool(&args, "flag", false));
         assert!(!opt_bool(&args, "missing", false));
+    }
+
+    #[test]
+    fn handle_jsonrpc_and_http_descriptor_match_contract() {
+        let mod_a = Arc::new(StubModule::new("mod.a", "^1.0", &["alpha_tool"]));
+        let server = McpServer::new().with_module(mod_a).unwrap();
+
+        let desc = server.http_descriptor();
+        assert_eq!(desc.id, "transport.mcp.http");
+        assert_eq!(desc.kind, ServiceKind::Transport);
+        assert_eq!(desc.priority, 5);
+        assert_eq!(
+            desc.capabilities,
+            vec!["http".to_string(), "sse".to_string(), "jsonrpc".to_string()]
+        );
+
+        assert!(server
+            .handle_jsonrpc(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}))
+            .unwrap()
+            .is_none());
+        assert!(server
+            .handle_jsonrpc(&json!({"jsonrpc": "2.0", "id": null, "method": "ping"}))
+            .unwrap()
+            .is_none());
+
+        let ping = server
+            .handle_jsonrpc(&json!({"jsonrpc": "2.0", "id": 7, "method": "ping"}))
+            .unwrap()
+            .unwrap();
+        assert_eq!(ping["id"], 7);
+        assert_eq!(ping["result"], json!({}));
+
+        let call = server
+            .handle_jsonrpc(&json!({
+                "jsonrpc": "2.0",
+                "id": 8,
+                "method": "tools/call",
+                "params": { "name": "alpha_tool", "arguments": { "symbol": "foo" } }
+            }))
+            .unwrap()
+            .unwrap();
+        assert_eq!(call["result"]["isError"], false);
+        assert_eq!(call["result"]["structuredContent"]["symbol"], "foo");
     }
 }

@@ -1,9 +1,12 @@
 use anyhow::{anyhow, Result};
 use clap::{Parser, Subcommand};
 use lattice_app::{
-    federation, BuildRequest, FederationRequest, LatticeApp, PipelinePreset, WatchConfig,
+    federation, AdaptiveDirTreeBackend, AdaptiveWatchConfig, BuildRequest, FederationRequest,
+    LatticeApp, PipelinePreset, PrImpactRequest, ScipLanguage, ScipRunRequest,
+    SemanticSearchOptions, WatchConfig,
 };
-use lattice_core::{ExportBundle, ExportOptions, GraphSnapshot};
+use lattice_core::{ExportBundle, ExportOptions, GraphSnapshot, NodeKind};
+use lattice_mcp::{McpHttpConfig, McpHttpServer};
 use std::io;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -119,7 +122,7 @@ enum Commands {
     /// List registered Lattice nano-services and contract requirements
     Services,
 
-    /// Run the native stdio JSON-RPC 2.0 MCP server for AI agents
+    /// Run the native stdio (or HTTP/SSE) JSON-RPC 2.0 MCP server for AI agents
     Mcp {
         /// Repository root for `lattice_build`
         #[arg(long, default_value = ".")]
@@ -127,6 +130,12 @@ enum Commands {
         /// Default graph.json path
         #[arg(short, long)]
         graph: Option<PathBuf>,
+        /// Serve JSON-RPC + SSE over HTTP on <addr> (e.g. 127.0.0.1:8787) instead of stdio
+        #[arg(long)]
+        http: Option<String>,
+        /// Optional Bearer token required by HTTP/SSE endpoints
+        #[arg(long)]
+        auth_token: Option<String>,
     },
 
     /// Validate .context/ YAML files, repository path references, and Markdown links
@@ -135,7 +144,7 @@ enum Commands {
         root: PathBuf,
     },
 
-    /// Watch a repository and incrementally rebuild the graph on change (debounced polling)
+    /// Watch a repository and incrementally rebuild the graph on change
     Watch {
         #[arg(default_value = ".")]
         path: PathBuf,
@@ -156,6 +165,12 @@ enum Commands {
         /// Stop after N rebuilds (0 = initial build only)
         #[arg(long)]
         max_rebuilds: Option<usize>,
+        /// Use adaptive directory-tree mtime caching + exponential backoff polling
+        #[arg(long)]
+        adaptive: bool,
+        /// Maximum adaptive polling backoff interval in milliseconds
+        #[arg(long, default_value_t = 4000)]
+        max_interval_ms: u64,
     },
 
     /// Build one federated graph across monorepo subrepos (`.gitrepo` discovery or --repo name=path)
@@ -175,6 +190,50 @@ enum Commands {
         format: Vec<String>,
         #[arg(long)]
         html: bool,
+    },
+
+    /// Run deterministic BM25 + structural-centrality semantic search over a built graph
+    Search {
+        query: String,
+        #[arg(short, long, default_value_t = 20)]
+        limit: usize,
+        #[arg(long)]
+        repo: Option<String>,
+        #[arg(long)]
+        lang: Option<String>,
+        #[arg(long)]
+        kind: Option<String>,
+        #[arg(short, long, default_value = ".lattice/graph.json")]
+        graph: PathBuf,
+    },
+
+    /// Discover and optionally invoke external SCIP indexers, merging outputs into index.scip
+    Scip {
+        #[arg(default_value = ".")]
+        path: PathBuf,
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+        #[arg(long, value_delimiter = ',')]
+        lang: Vec<String>,
+        /// Discover plans and binary availability without invoking indexers
+        #[arg(long)]
+        dry_run: bool,
+        /// Continue invoking remaining language indexers if one fails
+        #[arg(long)]
+        continue_on_error: bool,
+    },
+
+    /// Compute PR structural blast radius, risk rating, and GFM comment between two snapshots
+    PrImpact {
+        old_graph: PathBuf,
+        new_graph: PathBuf,
+        #[arg(short, long, default_value_t = 3)]
+        depth: usize,
+        #[arg(long, default_value_t = 25)]
+        max_items: usize,
+        /// Emit GitHub-flavored Markdown PR review report
+        #[arg(long)]
+        markdown: bool,
     },
 }
 
@@ -449,13 +508,33 @@ fn run() -> Result<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
-        Commands::Mcp { root, graph } => {
+        Commands::Mcp {
+            root,
+            graph,
+            http,
+            auth_token,
+        } => {
             let root = root.canonicalize().unwrap_or(root);
             let default_graph = graph.unwrap_or_else(|| root.join(".lattice/graph.json"));
             let server = app.mcp_server(root, default_graph)?;
-            let stdin = io::stdin();
-            let stdout = io::stdout();
-            server.serve_stdio(stdin.lock(), stdout.lock())?;
+            if let Some(bind_addr) = http {
+                let http_server = McpHttpServer::new(
+                    Arc::new(server),
+                    McpHttpConfig {
+                        bind_addr: bind_addr.clone(),
+                        auth_token,
+                        cors_origin: None,
+                    },
+                );
+                eprintln!(
+                    "Serving Lattice MCP HTTP/SSE on http://{bind_addr} (/mcp, /rpc, /sse, /health)"
+                );
+                http_server.serve()?;
+            } else {
+                let stdin = io::stdin();
+                let stdout = io::stdout();
+                server.serve_stdio(stdin.lock(), stdout.lock())?;
+            }
             Ok(ExitCode::SUCCESS)
         }
         Commands::VerifyContext { root } => {
@@ -487,6 +566,8 @@ fn run() -> Result<ExitCode> {
             interval_ms,
             debounce_ms,
             max_rebuilds,
+            adaptive,
+            max_interval_ms,
         } => {
             let root = path.canonicalize().unwrap_or(path);
             let out_dir = out.unwrap_or_else(|| root.join(".lattice"));
@@ -500,13 +581,8 @@ fn run() -> Result<ExitCode> {
                 preset: PipelinePreset::from_str(&preset)?,
                 formats: format,
             };
-            let cfg = WatchConfig {
-                interval_ms,
-                debounce_ms,
-                max_rebuilds,
-            };
             let json = cli.json;
-            app.watch(&req, &cfg, |ev| {
+            let emit = |ev: &lattice_app::WatchEvent| -> bool {
                 if json {
                     if let Ok(line) = serde_json::to_string(&serde_json::json!({
                         "rebuild_index": ev.rebuild_index,
@@ -530,7 +606,24 @@ fn run() -> Result<ExitCode> {
                     }
                 }
                 true
-            })?;
+            };
+            if adaptive {
+                let cfg = AdaptiveWatchConfig {
+                    min_interval_ms: interval_ms,
+                    max_interval_ms,
+                    debounce_ms,
+                    max_rebuilds,
+                };
+                let mut backend = AdaptiveDirTreeBackend::new();
+                app.watch_adaptive(&req, &cfg, &mut backend, emit)?;
+            } else {
+                let cfg = WatchConfig {
+                    interval_ms,
+                    debounce_ms,
+                    max_rebuilds,
+                };
+                app.watch(&req, &cfg, emit)?;
+            }
             Ok(ExitCode::SUCCESS)
         }
         Commands::Federate {
@@ -578,6 +671,145 @@ fn run() -> Result<ExitCode> {
                     println!("  {:<28} {:>6} files {:>7} nodes", r.name, r.files, r.nodes);
                 }
                 println!("  out: {}", out_dir.display());
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Commands::Search {
+            query,
+            limit,
+            repo,
+            lang,
+            kind,
+            graph,
+        } => {
+            let parsed_kind = match kind {
+                Some(raw) => {
+                    let k: NodeKind = serde_json::from_value(serde_json::Value::String(
+                        raw.trim().to_ascii_lowercase(),
+                    ))
+                    .map_err(|_| anyhow!("unknown node kind '{raw}'"))?;
+                    Some(k)
+                }
+                None => None,
+            };
+            let hits = app.search_semantic(
+                &graph,
+                &query,
+                &SemanticSearchOptions {
+                    limit,
+                    repo,
+                    language: lang,
+                    kind: parsed_kind,
+                },
+            )?;
+            if cli.json {
+                println!("{}", serde_json::to_string_pretty(&hits)?);
+            } else if hits.is_empty() {
+                println!("No semantic matches for '{query}'.");
+            } else {
+                println!("Semantic matches ({}):", hits.len());
+                for h in hits {
+                    println!(
+                        "  [{:.2}] {:?} {} ({}:{}) deg={} matched=[{}]",
+                        h.score,
+                        h.kind,
+                        h.label,
+                        h.source_file,
+                        h.line,
+                        h.degree,
+                        h.matched_terms.join(",")
+                    );
+                }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Commands::Scip {
+            path,
+            out,
+            lang,
+            dry_run,
+            continue_on_error,
+        } => {
+            let root = path.canonicalize().unwrap_or(path);
+            let out_dir = out.unwrap_or_else(|| root.join(".lattice"));
+            let languages = lang
+                .iter()
+                .map(|s| ScipLanguage::from_str(s))
+                .collect::<Result<Vec<_>>>()?;
+            let report = app.scip_run(&ScipRunRequest {
+                root,
+                out_dir,
+                languages,
+                dry_run,
+                continue_on_error,
+            })?;
+            if cli.json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else {
+                println!(
+                    "SCIP orchestrator: {} plan(s), {} generated, {} skipped, {} error(s)",
+                    report.plans.len(),
+                    report.generated_indexes.len(),
+                    report.skipped_missing.len(),
+                    report.errors.len()
+                );
+                for p in &report.plans {
+                    let status = if p.available { "ready" } else { "missing" };
+                    println!(
+                        "  {:<10} [{}] bin={} markers={} hint={}",
+                        p.language.as_str(),
+                        status,
+                        p.binary,
+                        p.detected_markers.join(","),
+                        p.install_hint
+                    );
+                }
+                if let Some(merged) = &report.merged_index {
+                    println!("  merged: {}", merged.display());
+                }
+                for e in &report.errors {
+                    eprintln!("  error: {e}");
+                }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Commands::PrImpact {
+            old_graph,
+            new_graph,
+            depth,
+            max_items,
+            markdown,
+        } => {
+            let report = app.pr_impact(&PrImpactRequest {
+                old_graph,
+                new_graph,
+                depth,
+                max_items,
+            })?;
+            if cli.json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else if markdown {
+                print!("{}", report.render_markdown());
+            } else {
+                println!(
+                    "PR Impact Risk: {} ({} blast radius, cross-boundary delta {:+}, +{} / -{} nodes, +{} / -{} edges)",
+                    report.risk.as_str(),
+                    report.blast_radius_count,
+                    report.cross_boundary_delta,
+                    report.added_nodes,
+                    report.removed_nodes,
+                    report.added_edges,
+                    report.removed_edges
+                );
+                for reason in &report.risk_reasons {
+                    println!("  reason: {reason}");
+                }
+                for item in &report.top_impacted {
+                    println!(
+                        "  [d={}] {} ({})",
+                        item.distance, item.label, item.source_file
+                    );
+                }
             }
             Ok(ExitCode::SUCCESS)
         }

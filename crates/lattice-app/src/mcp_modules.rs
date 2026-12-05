@@ -645,3 +645,226 @@ impl McpToolModule for FederationToolsModule {
         Ok(serde_json::to_value(outcome)?)
     }
 }
+
+pub fn semantic_tools_descriptor() -> ServiceDescriptor {
+    ServiceDescriptor {
+        id: "mcp.tools.semantic".to_string(),
+        kind: ServiceKind::Transport,
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        contract_req: format!("^{GRAPH_SCHEMA_VERSION}"),
+        priority: 70,
+        capabilities: vec!["lattice_search".to_string()],
+    }
+}
+
+pub fn pr_impact_tools_descriptor() -> ServiceDescriptor {
+    ServiceDescriptor {
+        id: "mcp.tools.pr_impact".to_string(),
+        kind: ServiceKind::Transport,
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        contract_req: format!("^{GRAPH_SCHEMA_VERSION}"),
+        priority: 80,
+        capabilities: vec!["lattice_pr_impact".to_string()],
+    }
+}
+
+pub fn scip_tools_descriptor() -> ServiceDescriptor {
+    ServiceDescriptor {
+        id: "mcp.tools.scip".to_string(),
+        kind: ServiceKind::Transport,
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        contract_req: format!("^{GRAPH_SCHEMA_VERSION}"),
+        priority: 90,
+        capabilities: vec!["lattice_scip".to_string()],
+    }
+}
+
+fn parse_node_kind_opt(raw: Option<&str>) -> Result<Option<lattice_core::NodeKind>> {
+    match raw {
+        None => Ok(None),
+        Some(s) => {
+            let norm = s.trim().to_ascii_lowercase();
+            let kind: lattice_core::NodeKind = serde_json::from_value(Value::String(norm.clone()))
+                .map_err(|_| anyhow!("unknown node kind '{s}'"))?;
+            Ok(Some(kind))
+        }
+    }
+}
+
+/// MCP surface for deterministic BM25 + structural-centrality semantic search (`lattice_search`).
+pub struct SemanticToolsModule {
+    app: Arc<LatticeApp>,
+    default_graph: PathBuf,
+}
+
+impl SemanticToolsModule {
+    pub fn new(app: Arc<LatticeApp>, default_graph: PathBuf) -> Self {
+        Self { app, default_graph }
+    }
+}
+
+impl McpToolModule for SemanticToolsModule {
+    fn descriptor(&self) -> ServiceDescriptor {
+        semantic_tools_descriptor()
+    }
+
+    fn tools(&self) -> Vec<ToolSpec> {
+        vec![ToolSpec {
+            name: "lattice_search".to_string(),
+            description: "Run deterministic BM25 + centrality semantic search over identifiers, paths, signatures, SCIP symbols, and manifests in a built graph.".to_string(),
+            input_schema: json!({
+                "type": "object",
+                "required": ["query"],
+                "properties": {
+                    "query": { "type": "string" },
+                    "limit": { "type": "integer", "minimum": 1 },
+                    "repo": { "type": "string" },
+                    "language": { "type": "string" },
+                    "kind": { "type": "string" },
+                    "graph": { "type": "string" }
+                }
+            }),
+        }]
+    }
+
+    fn call(&self, name: &str, args: &Value) -> Result<Value> {
+        if name != "lattice_search" {
+            return Err(anyhow!("unknown tool '{name}' in SemanticToolsModule"));
+        }
+        let query = req_str(args, "query")?;
+        let graph_path = graph_path_from_args(&self.default_graph, args);
+        let opts = lattice_graph::SemanticSearchOptions {
+            limit: opt_usize(args, "limit", 20),
+            repo: opt_str(args, "repo").map(str::to_string),
+            language: opt_str(args, "language").map(str::to_string),
+            kind: parse_node_kind_opt(opt_str(args, "kind"))?,
+        };
+        let hits = self.app.search_semantic(&graph_path, &query, &opts)?;
+        Ok(json!({ "hits": hits }))
+    }
+}
+
+/// MCP surface for PR blast-radius risk analysis between two graph snapshots (`lattice_pr_impact`).
+pub struct PrImpactToolsModule {
+    app: Arc<LatticeApp>,
+}
+
+impl PrImpactToolsModule {
+    pub fn new(app: Arc<LatticeApp>) -> Self {
+        Self { app }
+    }
+}
+
+impl McpToolModule for PrImpactToolsModule {
+    fn descriptor(&self) -> ServiceDescriptor {
+        pr_impact_tools_descriptor()
+    }
+
+    fn tools(&self) -> Vec<ToolSpec> {
+        vec![ToolSpec {
+            name: "lattice_pr_impact".to_string(),
+            description: "Compute PR structural blast radius, risk level, cross-boundary delta, new import cycles, and impacted repos between old and new graph.json snapshots.".to_string(),
+            input_schema: json!({
+                "type": "object",
+                "required": ["old", "new"],
+                "properties": {
+                    "old": { "type": "string" },
+                    "new": { "type": "string" },
+                    "depth": { "type": "integer", "minimum": 1 },
+                    "max_items": { "type": "integer", "minimum": 1 },
+                    "markdown": { "type": "boolean" }
+                }
+            }),
+        }]
+    }
+
+    fn call(&self, name: &str, args: &Value) -> Result<Value> {
+        if name != "lattice_pr_impact" {
+            return Err(anyhow!("unknown tool '{name}' in PrImpactToolsModule"));
+        }
+        let req = crate::pr_impact::PrImpactRequest {
+            old_graph: PathBuf::from(req_str(args, "old")?),
+            new_graph: PathBuf::from(req_str(args, "new")?),
+            depth: opt_usize(args, "depth", 3),
+            max_items: opt_usize(args, "max_items", 25),
+        };
+        let report = self.app.pr_impact(&req)?;
+        let mut payload = serde_json::to_value(&report)?;
+        if opt_bool(args, "markdown", false) {
+            if let Some(obj) = payload.as_object_mut() {
+                obj.insert("markdown".to_string(), json!(report.render_markdown()));
+            }
+        }
+        Ok(payload)
+    }
+}
+
+/// MCP surface for discovering and orchestrating external SCIP indexers (`lattice_scip`).
+pub struct ScipToolsModule {
+    app: Arc<LatticeApp>,
+    root: PathBuf,
+    default_out: PathBuf,
+}
+
+impl ScipToolsModule {
+    pub fn new(app: Arc<LatticeApp>, root: PathBuf, default_graph: PathBuf) -> Self {
+        let default_out = default_graph
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| root.join(".lattice"));
+        Self {
+            app,
+            root,
+            default_out,
+        }
+    }
+}
+
+impl McpToolModule for ScipToolsModule {
+    fn descriptor(&self) -> ServiceDescriptor {
+        scip_tools_descriptor()
+    }
+
+    fn tools(&self) -> Vec<ToolSpec> {
+        vec![ToolSpec {
+            name: "lattice_scip".to_string(),
+            description: "Discover project SCIP indexers (rust-analyzer, scip-dart, scip-go, scip-typescript, scip-python), check availability, and optionally run + merge into index.scip (dry_run defaults true).".to_string(),
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "root": { "type": "string" },
+                    "out": { "type": "string" },
+                    "languages": { "type": "array", "items": { "type": "string" } },
+                    "dry_run": { "type": "boolean" },
+                    "continue_on_error": { "type": "boolean" }
+                }
+            }),
+        }]
+    }
+
+    fn call(&self, name: &str, args: &Value) -> Result<Value> {
+        if name != "lattice_scip" {
+            return Err(anyhow!("unknown tool '{name}' in ScipToolsModule"));
+        }
+        let root = opt_str(args, "root")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| self.root.clone());
+        let out_dir = opt_str(args, "out")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| self.default_out.clone());
+        let mut languages = Vec::new();
+        if let Some(arr) = args.get("languages").and_then(|v| v.as_array()) {
+            for item in arr.iter().filter_map(|v| v.as_str()) {
+                languages.push(crate::scip_runner::ScipLanguage::from_str(item)?);
+            }
+        }
+        let report = self.app.scip_run(&crate::scip_runner::ScipRunRequest {
+            root,
+            out_dir,
+            languages,
+            dry_run: opt_bool(args, "dry_run", true),
+            continue_on_error: opt_bool(args, "continue_on_error", true),
+        })?;
+        Ok(serde_json::to_value(report)?)
+    }
+}
