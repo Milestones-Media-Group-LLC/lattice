@@ -18,6 +18,7 @@ nodes:
     files:
       - crates/lattice-extract/Cargo.toml
       - crates/lattice-extract/src/lib.rs
+      - crates/lattice-extract/src/ast.rs
       - crates/lattice-extract/src/extractors/mod.rs
       - crates/lattice-extract/src/extractors/support.rs
       - crates/lattice-extract/src/extractors/rust.rs
@@ -39,13 +40,17 @@ nodes:
       - crates/lattice-extract/src/extractors/scip.rs
       - crates/lattice-extract/src/extractors/manifest.rs
       - crates/lattice-extract/src/extractors/git.rs
-    contracts: [graph_ir_schema, service_contracts, extractor_pipeline, scip_ingestion, manifest_cross_repo, git_history_and_search]
+      - crates/lattice-extract/tests/ast.rs
+      - crates/lattice-extract/tests/process_isolation.rs
+    contracts: [graph_ir_schema, service_contracts, extractor_pipeline, scip_ingestion, manifest_cross_repo, git_history_and_search, bounded_ast_library]
 
   - id: lattice_graph
     path: crates/lattice-graph
     files:
       - crates/lattice-graph/Cargo.toml
       - crates/lattice-graph/src/lib.rs
+      - crates/lattice-graph/src/kernel.rs
+      - crates/lattice-graph/src/kernel/strategy.rs
       - crates/lattice-graph/src/index.rs
       - crates/lattice-graph/src/resolvers.rs
       - crates/lattice-graph/src/manifest_resolver.rs
@@ -61,7 +66,8 @@ nodes:
       - crates/lattice-graph/src/manifest_resolver.rs
       - crates/lattice-graph/src/passes.rs
       - crates/lattice-graph/src/semantic.rs
-    contracts: [graph_ir_schema, service_contracts, query_and_clustering, manifest_cross_repo, git_history_and_search]
+      - crates/lattice-graph/tests/kernel.rs
+    contracts: [graph_ir_schema, service_contracts, query_and_clustering, manifest_cross_repo, git_history_and_search, graph_kernel]
 
   - id: lattice_report
     path: crates/lattice-report

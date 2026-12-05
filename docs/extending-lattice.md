@@ -158,8 +158,20 @@ When building native performance-critical extractors, resolvers, clustering algo
 - **Language grammars:** `lang-rust`, `lang-dart`, `lang-go`, `lang-python`, `lang-js-ts`, `lang-proto`
 - **Documents & configs:** `docs-md`, `docs-yaml`, `docs-json`
 - **Corpus enrichers:** `corpus-scip`, `corpus-manifests`, `corpus-git`
+- **Out-of-process plugins:** `plugin-subprocess` (`SubprocessExtractor`, Path 1 above)
 
 Build a minimal binary with only the extractors you need using `--no-default-features --features <list>`.
+
+Only `corpus-git` and `plugin-subprocess` compile code that spawns processes (`std::process::Command`). Both are on by default for the CLI. [`tests/process_isolation.rs`](../crates/lattice-extract/tests/process_isolation.rs) checks that no other module references `std::process`.
+
+### Embedding Lattice as a Library
+
+Other Rust tools (for example AgentKit) can use Lattice's graph and AST layers without the CLI:
+
+- **`lattice_graph::kernel`:** a bounded, deterministic typed graph `Graph<K, R>` with no dependencies. It provides `Limits` (defaults: 4096 nodes, 32768 edges), a typed `GraphError`, and the strategies `DependencyOrder`, `ShortestPath`, `ImpactSet`, `Neighbors` and `InducedView`. `InducedView` never adds nodes beyond the set the caller supplies.
+- **`lattice_extract::ast`** (feature `ast-core`): `Lang` (variants follow the enabled `lang-*` features), a size-checked `parse` (`MAX_PARSE_BYTES`), and an iterative `walk` capped by depth and node count (`MAX_AST_DEPTH = 256`, `MAX_AST_VISITED = 32768`). Exceeding a cap returns a typed `AstError`, never a partial result. The module re-exports `tree_sitter` so consumers link a single Tree-sitter version.
+
+For library use, depend with `default-features = false` and turn on only what you need, for example `features = ["lang-rust", "lang-python", "lang-js-ts", "docs-md"]`. That build compiles no process-spawning code.
 
 ### Core Architectural Rules
 
