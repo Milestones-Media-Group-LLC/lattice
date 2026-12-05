@@ -42,3 +42,8 @@ lattice-graph = { path = "crates/lattice-graph" }
 lattice-report = { path = "crates/lattice-report" }
 lattice-mcp = { path = "crates/lattice-mcp" }
 lattice-app = { path = "crates/lattice-app" }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
