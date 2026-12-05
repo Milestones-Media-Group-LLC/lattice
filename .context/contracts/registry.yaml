@@ -68,6 +68,33 @@ contracts:
       - crates/lattice-graph/src/passes.rs
       - crates/lattice-graph/src/semantic.rs
 
+  - id: graph_kernel
+    # Dependency-free bounded typed graph kernel (ported from AgentKit). Public names are
+    # re-exported by AgentKit `agentkit_core::graph`; semantic changes must keep AgentKit fixtures green.
+    authority:
+      - crates/lattice-graph/src/kernel.rs
+    implementation:
+      - crates/lattice-graph/src/kernel.rs
+      - crates/lattice-graph/src/kernel/strategy.rs
+    consumers: [lattice_graph, agentkit_core]
+    verification:
+      - crates/lattice-graph/tests/kernel.rs
+
+  - id: bounded_ast_library
+    # `ast-core` library surface: Lang, size-checked parse, iterative depth/visit-bounded walk,
+    # typed AstError, and the `tree_sitter` re-export. Library consumers build with
+    # `default-features = false` (no `corpus-git`, no `plugin-subprocess`).
+    authority:
+      - crates/lattice-extract/src/ast.rs
+      - crates/lattice-extract/Cargo.toml
+    implementation:
+      - crates/lattice-extract/src/ast.rs
+      - crates/lattice-extract/src/extractors/mod.rs
+    consumers: [agentkit_core]
+    verification:
+      - crates/lattice-extract/tests/ast.rs
+      - crates/lattice-extract/tests/process_isolation.rs
+
   - id: report_exports
     authority:
       - crates/lattice-report/src/lib.rs
