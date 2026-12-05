@@ -56,21 +56,22 @@ Modern repositories mix multiple languages, package manifests, generated protobu
 ## 60-Second Quick Start
 
 ```bash
-# 1. Build the release binary
-git clone https://github.com/Milestones-Media-Group-LLC/lattice.git
-cd lattice
-cargo build --release --bin lattice
+# 1. Install a prebuilt 5-platform binary (Linux/macOS; Windows zip on Releases)
+curl -fsSL https://raw.githubusercontent.com/Milestones-Media-Group-LLC/lattice/main/scripts/install.sh | bash
+# Or build from source: cargo install --git https://github.com/Milestones-Media-Group-LLC/lattice.git lattice-cli
 
 # 2. Index any repository and open the interactive zero-CDN explorer
-./target/release/lattice build /path/to/your/repo --html
+lattice build /path/to/your/repo --html
 
 # 3. Search symbols semantically and compute blast radius before refactoring
-./target/release/lattice search "scip" --limit 5 --graph /path/to/your/repo/.lattice/graph.json
-./target/release/lattice impact decode_scip_index --depth 2 --graph /path/to/your/repo/.lattice/graph.json
+lattice search "scip" --limit 5 --graph /path/to/your/repo/.lattice/graph.json
+lattice impact decode_scip_index --depth 2 --graph /path/to/your/repo/.lattice/graph.json
 
 # 4. Keep the graph updated live as you code
-./target/release/lattice watch /path/to/your/repo --adaptive
+lattice watch /path/to/your/repo --adaptive
 ```
+
+*(Prefer building locally from a checkout? Clone the repo, run `cargo build --release --locked --bin lattice`, and invoke `./target/release/lattice`; pass `--prerelease` to [`scripts/install.sh`](scripts/install.sh) to install the latest RC microrelease or grab archives directly from [GitHub Releases](https://github.com/Milestones-Media-Group-LLC/lattice/releases).)*
 
 Sample output on Lattice itself:
 

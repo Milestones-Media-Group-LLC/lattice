@@ -45,15 +45,16 @@ All 7 workspace crates live under `crates/` in a strict upward-only DAG (see [`C
 
 ---
 
-## Modified Git Flow Branch Policy
+## Modified Git Flow, Promotions & Releases
 
-Pull requests are checked automatically by [`.github/workflows/pr-policy.yml`](.github/workflows/pr-policy.yml):
+Pull requests and release automation are governed by [`.context/orchestration/workflow.md`](.context/orchestration/workflow.md) and [`.github/workflows/pr-policy.yml`](.github/workflows/pr-policy.yml):
 
 - **Target `integration` for all regular work:**
-  Branch names must match `{user}/{type}/{slug}`, where `{type}` is one of `feature`, `fix`, `chore`, `docs`, `refactor`, `test`, `perf`, `ci`, or `build` (for example `alex/feature/ruby-extractor` or `alex/docs/cli-examples`).
+  Branch names must match `{user}/{type}/{slug}`, where `{type}` is one of `feature`, `fix`, `chore`, `docs`, `refactor`, `test`, `perf`, `ci`, `build`, `hotfix`, or `spike` (for example `alex/feature/ruby-extractor`), or recognized same-repository bot branches.
 - **Target `main` only for promotions or hotfixes from the same repository:**
-  `main` accepts only `integration`, `{user}/hotfix/{slug}`, or `{user}/promote/{slug}`.
-- **No backmerges:** Never open `main -> integration` PRs; always rebase feature branches instead.
+  `main` accepts only `integration`, `{user}/hotfix/{slug}`, or `{user}/promote/{slug}`. Merging into `main` triggers cross-platform `hardening.yml`, automatic `vX.Y.Z-rc.N` tagging (`rc-autotag.yml`), and 5-platform binary publishing (`release.yml`).
+- **No backmerges:** Never open `main -> integration` PRs; always rebase feature branches on `integration`.
+- **Single-source SemVer (`VERSION`):** Root [`VERSION`](VERSION) stays synchronized with root [`Cargo.toml`](Cargo.toml) and [`Cargo.lock`](Cargo.lock). Run `task version:check` to verify alignment or `task version:sync -- X.Y.Z` before opening a minor/major release bump PR (patch microreleases advance automatically after each stable release).
 
 ---
 
@@ -62,8 +63,11 @@ Pull requests are checked automatically by [`.github/workflows/pr-policy.yml`](.
 Matches [`Taskfile.yml`](Taskfile.yml) and [`.github/workflows/ci.yml`](.github/workflows/ci.yml):
 
 ```bash
-# 1. Formatting
+# 1. Formatting and version sync
 cargo fmt --all -- --check
+python3 scripts/release_version.py verify
+python3 scripts/release_version.py self-test
+python3 scripts/update_homebrew_formula.py --self-test
 
 # 2. Full workspace test suite with warnings denied
 RUSTFLAGS="-D warnings" cargo test --workspace --locked
@@ -75,13 +79,13 @@ done
 
 # 4. Build release binary, verify .context/, and run dogfood self-graph
 mkdir -p bin
-cargo build --release --locked --bin lattice
+RUSTFLAGS="-D warnings" cargo build --release --locked --bin lattice
 cp target/release/lattice bin/lattice
 ./bin/lattice verify-context --root .
 ./bin/lattice build . --out .lattice --html --format json,markdown,html,obsidian,graphml,cypher,mermaid
 ```
 
-If you have `task` installed, `task check` runs formatting, workspace tests, `verify-context`, and the `.lattice` dogfood build in one command (remember to also run the feature-isolated `lattice-extract` loop before opening a PR).
+If you have `task` installed, `task check` runs formatting, `version:check`, workspace tests, `verify-context`, and the `.lattice` dogfood build in one command (remember to also run the feature-isolated `lattice-extract` loop before opening a PR).
 
 Also ensure L1 crates (`lattice-extract`, `lattice-graph`, `lattice-report`, `lattice-mcp`) never add dependencies on sibling L1 crates (`INV-04`), which CI verifies using `cargo tree`.
 
@@ -89,5 +93,5 @@ Also ensure L1 crates (`lattice-extract`, `lattice-graph`, `lattice-report`, `la
 
 ## Architecture & Agent Guidance
 
-- **Contributor & developer docs:** [Getting Started](docs/getting-started.md), [CLI Reference](docs/cli-reference.md), [Extending Lattice](docs/extending-lattice.md), and [Nano-Service Architecture](docs/designs/nano-service-architecture.md).
-- **Repository context & invariants:** If your change modifies crates, traits, or contracts, review [`AGENTS.md`](AGENTS.md) and [`.context/index.md`](.context/index.md) (especially [`.context/standards/invariants.md`](.context/standards/invariants.md) and [`.context/standards/coding-standards.md`](.context/standards/coding-standards.md)) so `./bin/lattice verify-context --root .` stays green.
+- **Contributor & developer docs:** [Getting Started](docs/getting-started.md), [CLI Reference](docs/cli-reference.md), [Extending Lattice](docs/extending-lattice.md), [Monorepos & CI](docs/monorepos-and-ci.md), and [Nano-Service Architecture](docs/designs/nano-service-architecture.md).
+- **Repository context & invariants:** If your change modifies crates, traits, or contracts, review [`AGENTS.md`](AGENTS.md), [`.context/index.md`](.context/index.md), and [`.context/orchestration/workflow.md`](.context/orchestration/workflow.md) so `./bin/lattice verify-context --root .` stays green.
