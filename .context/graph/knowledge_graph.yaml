@@ -30,10 +30,12 @@ nodes:
       - crates/lattice-extract/src/extractors/yaml.rs
       - crates/lattice-extract/src/extractors/json.rs
       - crates/lattice-extract/src/extractors/subprocess.rs
+      - crates/lattice-extract/src/extractors/scip.rs
     related: [lattice_core, lattice_app]
     tests:
       - crates/lattice-extract/src/lib.rs
-    contracts: [graph_ir_schema, service_contracts, extractor_pipeline]
+      - crates/lattice-extract/src/extractors/scip.rs
+    contracts: [graph_ir_schema, service_contracts, extractor_pipeline, scip_ingestion]
 
   - id: lattice_graph
     path: crates/lattice-graph
@@ -89,10 +91,14 @@ nodes:
       - crates/lattice-app/src/lib.rs
       - crates/lattice-app/src/mcp_modules.rs
       - crates/lattice-app/src/verify_context.rs
+      - crates/lattice-app/src/federation.rs
+      - crates/lattice-app/src/watch.rs
     related: [lattice_core, lattice_extract, lattice_graph, lattice_report, lattice_mcp, lattice_cli]
     tests:
       - crates/lattice-app/src/lib.rs
-    contracts: [service_contracts, app_composition_shell, mcp_stdio_protocol]
+      - crates/lattice-app/src/federation.rs
+      - crates/lattice-app/src/watch.rs
+    contracts: [service_contracts, app_composition_shell, mcp_stdio_protocol, monorepo_federation, watch_mode]
 
   - id: lattice_cli
     path: crates/lattice-cli
@@ -112,4 +118,13 @@ nodes:
       - docs/designs/nano-service-architecture.md
     related: [lattice_cli, lattice_app]
     tests: []
-    contracts: [report_exports, app_composition_shell]
+    contracts: [report_exports, app_composition_shell, ci_gate]
+
+  - id: ci_workflows
+    path: .github/workflows
+    files:
+      - .github/workflows/ci.yml
+      - .github/workflows/pr-policy.yml
+    related: [taskfile, lattice_cli, lattice_extract]
+    tests: []
+    contracts: [ci_gate]

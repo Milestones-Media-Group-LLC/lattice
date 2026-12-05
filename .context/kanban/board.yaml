@@ -103,20 +103,48 @@ tasks:
 
   - id: LAT-003
     title: Milestone 2 Remaining — Incremental watch mode, SCIP binary indexer, and multi-repo monorepo federation
-    status: BACKLOG
-    owner: unassigned
+    status: DONE
+    owner: primary_agent
     depends_on:
       - LAT-002
     scope:
+      - README.md
+      - docs/designs/nano-service-architecture.md
+      - crates/lattice-extract/Cargo.toml
       - crates/lattice-extract/src/lib.rs
+      - crates/lattice-extract/src/extractors/mod.rs
+      - crates/lattice-extract/src/extractors/scip.rs
       - crates/lattice-graph/src/resolvers.rs
-      - crates/lattice-graph/src/pipeline.rs
+      - crates/lattice-graph/src/index.rs
       - crates/lattice-app/src/lib.rs
+      - crates/lattice-app/src/federation.rs
+      - crates/lattice-app/src/watch.rs
+      - crates/lattice-app/src/mcp_modules.rs
       - crates/lattice-cli/src/main.rs
+      - .github/workflows/ci.yml
+      - .github/workflows/pr-policy.yml
+      - .context/system/platform-overview.md
+      - .context/system/verification.md
+      - .context/graph/knowledge_graph.yaml
+      - .context/contracts/registry.yaml
+      - .context/kanban/board.yaml
     acceptance_criteria:
-      - Add `lattice watch` incremental file watcher with debounced graph rebuilds
-      - Add native SCIP binary/protobuf indexer ingesting compiler-grade symbol and call-site edges
-      - Support multi-repo federation indexing across the entire Milestones monorepo
-    verification: []
+      - "`lattice watch` pure-std debounced polling rebuilds (`WatchConfig` interval 500 ms, debounce 300 ms, optional `--max-rebuilds`; `--json` emits NDJSON events) via `LatticeApp::watch`"
+      - "`ScipCorpusExtractor` (`extractor.corpus.scip`, priority 50, feature `corpus-scip` default-on, zero new deps) decodes `index.scip` / `.lattice/index.scip` with pure-Rust `decode_scip_index`, enriches AST nodes with `meta.scip_symbol`, and emits `Implements`/`References` edges plus `PendingRef`s resolved by `ScipRefResolver` at `EXTRACTED` 1.0"
+      - "`lattice federate` / `LatticeApp::federate` / MCP `lattice_federate` (16 tools) build one repo-prefixed graph across `.gitrepo`-discovered or `--repo name=path` subrepos with a shared cache and `federated` preset"
+      - "GitHub Actions `Lattice CI` gate (fmt, `-D warnings --locked` tests, feature matrix, INV-04 `cargo tree` isolation, dogfood) and Modified Git Flow `PR Branch Policy`"
+    verification:
+      - working_directory: "."
+        command: "RUSTFLAGS=\"-D warnings\" cargo test --workspace --locked"
+        result: "pass (58 passed, 0 failed across all 7 workspace crates with -D warnings)"
+      - working_directory: "."
+        command: "RUSTFLAGS=\"-D warnings\" cargo test -p lattice-extract --locked --no-default-features --features <feature>"
+        result: "pass (lang-rust: 7 passed, docs-md: 7 passed, corpus-scip: 13 passed)"
+      - working_directory: "."
+        command: "./bin/lattice federate ../monorepo --preset fast"
+        result: "pass (13 subrepos -> 31406 nodes / 51281 edges in 8.6s, 0 diagnostics)"
+      - working_directory: "."
+        command: "./bin/lattice verify-context --root ."
+        result: "pass (YAML paths, repository references, and Markdown links verified)"
     blockers: []
-    next_action: "Design `lattice watch` debounced cache invalidation and SCIP index ingestion pipeline."
+    next_action: "Open PR jlambright/feature/lat-003-watch-scip-federation -> integration and confirm Lattice CI is green."

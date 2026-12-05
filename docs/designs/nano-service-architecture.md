@@ -1,6 +1,6 @@
 # Lattice Nano-Service, Microservice & Microfrontend Architecture
 
-> **Status:** Active (`LAT-002`)
+> **Status:** Active (`LAT-002`, `LAT-003`)
 > **Schema Authority:** [`GRAPH_SCHEMA_VERSION`](../../crates/lattice-core/src/lib.rs) (`1.0`) · [`ServiceRegistry`](../../crates/lattice-core/src/service.rs) · [Invariants](../../.context/standards/invariants.md)
 
 ## 1. Architectural Thesis & "One Shortcut" Guardrail
@@ -23,7 +23,8 @@
 │  • Tier 2: External `flutter_mfe` host consuming `lattice mcp` / `graph.json`│
 ├──────────────────────────────────────────────────────────────────────────────┤
 │ L2 — Orchestration Host & Thin CLI Shell                                     │
-│  • `lattice-app`: `LatticeApp`, `CachedGraphHost`, 5 `McpToolModule`s (15)   │
+│  • `lattice-app`: `LatticeApp`, `CachedGraphHost`, 6 `McpToolModule`s (16)   │
+│    plus `watch` (debounced polling) and `federation` (multi-repo builds)     │
 │  • `lattice-cli`: thin `clap` shell delegating to `LatticeApp`               │
 ├──────────────────────────────────────────────────────────────────────────────┤
 │ L1 — Isolated Domain Nano-Services (depend ONLY on L0 `lattice-core`; INV-04)│
@@ -57,6 +58,8 @@ Files: [`crates/lattice-extract/src/lib.rs`](../../crates/lattice-extract/src/li
 - **Cargo Feature Isolation:** `ExtractorRegistry::default_builtin()` composes only enabled features:
   - AST (`ast-core`): `lang-rust`, `lang-dart`, `lang-go`, `lang-python`, `lang-js-ts` (TS, TSX, JS), `lang-proto`
   - Docs/Config: `docs-md`, `docs-yaml`, `docs-json`
+  - Corpus: `corpus-scip` (default-on, zero new dependencies)
+- **SCIP Ingestion — [`ScipCorpusExtractor`](../../crates/lattice-extract/src/extractors/scip.rs)** (`extractor.corpus.scip`, `ServiceKind::CorpusExtractor`, `0.1.0`, priority `50`): a pure-Rust protobuf decoder (`decode_scip_index`) reads `index.scip` or `.lattice/index.scip`, enriches matching AST nodes with `meta.scip_symbol` (same-id meta merge in `merge_extraction`), and emits `Implements` / `References` edges plus `Imports` / `Calls` / `References` `PendingRef`s that `ScipRefResolver` resolves exactly at `EXTRACTED` `1.0` (`INV-01`).
 - **External Plugin Escape Hatch:** [`SubprocessExtractor`](../../crates/lattice-extract/src/extractors/subprocess.rs) spawns an external command per matched file, sends `{rel_path, content_hash, source}` JSON on stdin, parses `FileExtraction` on stdout, and normalizes/validates provenance.
 - **Cache & Isolation (`INV-07`, `INV-08`):** `extract_corpus_with` traverses files via `ignore::WalkBuilder`, hashes bytes with SHA-256, reuses `ExtractionCache` entries only when `(content_hash, extractor_id, extractor_version)` all match, and runs every file/corpus extraction inside `ServiceBoundary::run`.
 
@@ -114,7 +117,10 @@ Files: [`crates/lattice-app/src/lib.rs`](../../crates/lattice-app/src/lib.rs), [
   3. `ReportToolsModule` (`mcp.tools.report`): `lattice_export`
   4. `DiffToolsModule` (`mcp.tools.diff`): `lattice_diff`
   5. `VerifyToolsModule` (`mcp.tools.verify`): `lattice_verify_context`, `lattice_services`
-- **`lattice-cli`:** Thin `clap` command dispatcher (`build`, `query`, `callers`, `callees`, `impact`, `path`, `explain`, `report`, `diff`, `services`, `mcp`, `verify-context`) delegating all domain work to `LatticeApp`.
+  6. `FederationToolsModule` (`mcp.tools.federation`): `lattice_federate`
+- **Watch Mode — [`watch.rs`](../../crates/lattice-app/src/watch.rs):** Pure-std debounced polling (`WatchConfig { interval_ms: 500, debounce_ms: 300, max_rebuilds }`, `scan_fingerprint`, `run_watch`) exposed as `LatticeApp::watch`; each rebuild reuses the versioned `ExtractionCache` and emits a `WatchEvent` (NDJSON with `--json`).
+- **Monorepo Federation — [`federation.rs`](../../crates/lattice-app/src/federation.rs):** `discover_monorepo_subrepos` (`.gitrepo` markers) or `parse_repo_spec` (`name=path`) feed `run_federated_build`, which prefixes node ids per repo, stamps `meta.repo`, shares one `out_dir/cache.json`, and defaults to the `federated` preset; exposed as `LatticeApp::federate` and `lattice_federate`. Smoke: Milestones monorepo (13 subrepos) → 31406 nodes / 51281 edges in 8.6 s with 0 diagnostics.
+- **`lattice-cli`:** Thin `clap` command dispatcher (`build`, `watch`, `federate`, `query`, `callers`, `callees`, `impact`, `path`, `explain`, `report`, `diff`, `services`, `mcp`, `verify-context`) delegating all domain work to `LatticeApp`.
 
 ---
 

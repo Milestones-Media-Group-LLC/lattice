@@ -39,6 +39,7 @@ contracts:
       - crates/lattice-extract/src/extractors/yaml.rs
       - crates/lattice-extract/src/extractors/json.rs
       - crates/lattice-extract/src/extractors/subprocess.rs
+      - crates/lattice-extract/src/extractors/scip.rs
     consumers: [lattice_app]
     verification:
       - crates/lattice-extract/src/lib.rs
@@ -99,7 +100,57 @@ contracts:
       - crates/lattice-app/src/lib.rs
       - crates/lattice-app/src/mcp_modules.rs
       - crates/lattice-app/src/verify_context.rs
+      - crates/lattice-app/src/federation.rs
+      - crates/lattice-app/src/watch.rs
       - crates/lattice-cli/src/main.rs
     consumers: [lattice_cli]
     verification:
       - crates/lattice-app/src/lib.rs
+
+  - id: scip_ingestion
+    authority:
+      - crates/lattice-extract/src/extractors/scip.rs
+      - crates/lattice-graph/src/resolvers.rs
+    implementation:
+      - crates/lattice-extract/src/extractors/scip.rs
+      - crates/lattice-extract/src/lib.rs
+      - crates/lattice-graph/src/index.rs
+      - crates/lattice-graph/src/resolvers.rs
+    consumers: [lattice_app]
+    verification:
+      - crates/lattice-extract/src/extractors/scip.rs
+
+  - id: monorepo_federation
+    authority:
+      - crates/lattice-app/src/federation.rs
+    implementation:
+      - crates/lattice-app/src/federation.rs
+      - crates/lattice-app/src/lib.rs
+      - crates/lattice-app/src/mcp_modules.rs
+      - crates/lattice-cli/src/main.rs
+    consumers: [lattice_cli]
+    verification:
+      - crates/lattice-app/src/federation.rs
+
+  - id: watch_mode
+    authority:
+      - crates/lattice-app/src/watch.rs
+    implementation:
+      - crates/lattice-app/src/watch.rs
+      - crates/lattice-app/src/lib.rs
+      - crates/lattice-cli/src/main.rs
+    consumers: [lattice_cli]
+    verification:
+      - crates/lattice-app/src/watch.rs
+
+  - id: ci_gate
+    authority:
+      - .context/system/verification.md
+      - .github/workflows/ci.yml
+    implementation:
+      - .github/workflows/ci.yml
+      - .github/workflows/pr-policy.yml
+      - Taskfile.yml
+    consumers: [lattice_extract, lattice_app, lattice_cli]
+    verification:
+      - .github/workflows/ci.yml
