@@ -1,9 +1,13 @@
+pub mod federation;
 pub mod mcp_modules;
 pub mod verify_context;
+pub mod watch;
 
+pub use federation::{FederationOutcome, FederationRequest, RepoTarget};
 pub use lattice_graph::PipelinePreset;
 pub use mcp_modules::*;
 pub use verify_context::run_verify_context;
+pub use watch::{WatchConfig, WatchEvent};
 
 use anyhow::Result;
 use lattice_core::{
@@ -145,6 +149,8 @@ impl LatticeApp {
                 "export".to_string(),
                 "diff".to_string(),
                 "verify_context".to_string(),
+                "watch".to_string(),
+                "federate".to_string(),
             ],
         })?;
 
@@ -180,6 +186,7 @@ impl LatticeApp {
         registry.register(report_tools_descriptor(exporter_ids))?;
         registry.register(diff_tools_descriptor())?;
         registry.register(verify_tools_descriptor())?;
+        registry.register(federation_tools_descriptor())?;
 
         Ok(Self {
             registry,
@@ -323,8 +330,43 @@ impl LatticeApp {
             default_graph,
         )))?;
         server.register(Arc::new(DiffToolsModule::new(Arc::clone(self))))?;
-        server.register(Arc::new(VerifyToolsModule::new(Arc::clone(self), root)))?;
+        server.register(Arc::new(VerifyToolsModule::new(
+            Arc::clone(self),
+            root.clone(),
+        )))?;
+        server.register(Arc::new(FederationToolsModule::new(Arc::clone(self), root)))?;
         Ok(server)
+    }
+
+    /// Federated multi-repo build. When `req.repos` is empty, subrepos are discovered under
+    /// `monorepo_root` via `.gitrepo` markers.
+    pub fn federate(
+        &self,
+        monorepo_root: &Path,
+        mut req: FederationRequest,
+    ) -> Result<FederationOutcome> {
+        if req.repos.is_empty() {
+            req.repos = federation::discover_monorepo_subrepos(monorepo_root)?;
+        }
+        if req.repos.is_empty() {
+            anyhow::bail!(
+                "no subrepos found under '{}' (no .gitrepo markers); pass explicit name=path repos",
+                monorepo_root.display()
+            );
+        }
+        let outcome = federation::run_federated_build(&self.extractors, &self.exporters, &req)?;
+        self.graph_cache.invalidate();
+        Ok(outcome)
+    }
+
+    /// Debounced incremental watch loop (initial build + cached rebuilds on change).
+    pub fn watch(
+        &self,
+        req: &BuildRequest,
+        cfg: &WatchConfig,
+        on_event: impl FnMut(&WatchEvent) -> bool,
+    ) -> Result<usize> {
+        watch::run_watch(self, req, cfg, on_event)
     }
 }
 
@@ -396,6 +438,7 @@ mod tests {
             "lattice_diff",
             "lattice_explain",
             "lattice_export",
+            "lattice_federate",
             "lattice_god_nodes",
             "lattice_impact",
             "lattice_path",
@@ -478,5 +521,55 @@ mod tests {
             .iter()
             .any(|n| n["label"] == "added_helper"));
         assert!(root.join("diff_html/graph.html").is_file());
+    }
+
+    #[test]
+    fn mcp_lattice_federate_builds_cross_repo_graph() {
+        let dir = tempdir().unwrap();
+        let root = dir.path();
+        for (repo, body) in [
+            (
+                "apps/alpha",
+                "# Alpha\nSee [beta](../../libs/beta/README.md).\n",
+            ),
+            ("libs/beta", "# Beta\n## API\n"),
+        ] {
+            let p = root.join(repo);
+            fs::create_dir_all(&p).unwrap();
+            fs::write(p.join(".gitrepo"), "[subrepo]\n").unwrap();
+            fs::write(p.join("README.md"), body).unwrap();
+        }
+
+        let app = Arc::new(LatticeApp::default_builtin().unwrap());
+        let server = app
+            .mcp_server(root.to_path_buf(), root.join(".lattice/graph.json"))
+            .unwrap();
+        let req = json!({
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": { "name": "lattice_federate", "arguments": {} }
+        });
+        let mut out = Vec::new();
+        server
+            .serve_stdio(
+                Cursor::new(format!("{}\n", serde_json::to_string(&req).unwrap()).into_bytes()),
+                &mut out,
+            )
+            .unwrap();
+        let line: Value = serde_json::from_str(String::from_utf8(out).unwrap().trim()).unwrap();
+        assert_eq!(line["result"]["isError"], false, "{line}");
+        let sc = &line["result"]["structuredContent"];
+        let names: Vec<&str> = sc["repos"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, vec!["apps/alpha", "libs/beta"]);
+        assert!(sc["total_nodes"].as_u64().unwrap() >= 4);
+        assert!(root.join(".lattice/federated/graph.json").is_file());
+        assert!(app
+            .services()
+            .iter()
+            .any(|d| d.id == "mcp.tools.federation"));
     }
 }

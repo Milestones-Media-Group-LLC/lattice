@@ -559,3 +559,89 @@ impl McpToolModule for VerifyToolsModule {
         }
     }
 }
+
+pub fn federation_tools_descriptor() -> ServiceDescriptor {
+    ServiceDescriptor {
+        id: "mcp.tools.federation".to_string(),
+        kind: ServiceKind::Transport,
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        contract_req: format!("^{GRAPH_SCHEMA_VERSION}"),
+        priority: 60,
+        capabilities: vec!["lattice_federate".to_string()],
+    }
+}
+
+/// MCP surface for multi-repo monorepo federation (`lattice_federate`).
+pub struct FederationToolsModule {
+    app: Arc<LatticeApp>,
+    root: PathBuf,
+}
+
+impl FederationToolsModule {
+    pub fn new(app: Arc<LatticeApp>, root: PathBuf) -> Self {
+        Self { app, root }
+    }
+}
+
+impl McpToolModule for FederationToolsModule {
+    fn descriptor(&self) -> ServiceDescriptor {
+        federation_tools_descriptor()
+    }
+
+    fn tools(&self) -> Vec<ToolSpec> {
+        vec![ToolSpec {
+            name: "lattice_federate".to_string(),
+            description: "Build one federated knowledge graph across monorepo subrepos (auto-discovered via .gitrepo, or explicit name=path repos) with repo-prefixed IDs and cross-repo resolution.".to_string(),
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "root": { "type": "string" },
+                    "out": { "type": "string" },
+                    "repos": { "type": "array", "items": { "type": "string" }, "description": "Explicit `name=path` targets; overrides discovery." },
+                    "no_cache": { "type": "boolean" },
+                    "html": { "type": "boolean" },
+                    "preset": { "type": "string", "enum": ["default", "fast", "federated", "scip"] },
+                    "formats": { "type": "array", "items": { "type": "string" } }
+                }
+            }),
+        }]
+    }
+
+    fn call(&self, name: &str, args: &Value) -> Result<Value> {
+        if name != "lattice_federate" {
+            return Err(anyhow!("unknown tool '{name}' in FederationToolsModule"));
+        }
+        let root = opt_str(args, "root")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| self.root.clone());
+        let out_dir = opt_str(args, "out")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| root.join(".lattice").join("federated"));
+        let preset = match opt_str(args, "preset") {
+            Some(p) => PipelinePreset::from_str(p)?,
+            None => PipelinePreset::Federated,
+        };
+        let mut repos = Vec::new();
+        if let Some(arr) = args.get("repos").and_then(|v| v.as_array()) {
+            for item in arr.iter().filter_map(|v| v.as_str()) {
+                repos.push(crate::federation::parse_repo_spec(item, &root)?);
+            }
+        }
+        let mut formats = Vec::new();
+        if let Some(arr) = args.get("formats").and_then(|v| v.as_array()) {
+            formats.extend(arr.iter().filter_map(|v| v.as_str()).map(str::to_string));
+        }
+        let outcome = self.app.federate(
+            &root,
+            crate::federation::FederationRequest {
+                repos,
+                out_dir,
+                use_cache: !opt_bool(args, "no_cache", false),
+                preset,
+                formats,
+                html: opt_bool(args, "html", false),
+            },
+        )?;
+        Ok(serde_json::to_value(outcome)?)
+    }
+}
