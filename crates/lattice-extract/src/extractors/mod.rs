@@ -21,6 +21,9 @@ pub mod markdown;
 #[cfg(feature = "docs-yaml")]
 pub mod yaml;
 
+#[cfg(feature = "corpus-scip")]
+pub mod scip;
+
 pub mod subprocess;
 
 use std::path::Path;

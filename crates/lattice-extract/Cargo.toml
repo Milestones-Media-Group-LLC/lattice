@@ -15,6 +15,7 @@ lang-proto = ["ast-core", "dep:tree-sitter-proto"]
 docs-md = []
 docs-yaml = ["dep:serde_yaml"]
 docs-json = []
+corpus-scip = []
 default = [
     "lang-rust",
     "lang-dart",
@@ -25,6 +26,7 @@ default = [
     "docs-md",
     "docs-yaml",
     "docs-json",
+    "corpus-scip",
 ]
 
 [dependencies]

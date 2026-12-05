@@ -572,4 +572,83 @@ mod tests {
             .iter()
             .any(|d| d.id == "mcp.tools.federation"));
     }
+
+    /// Minimal protobuf writer for an `index.scip` (official field numbers) used only in tests.
+    fn scip_bytes(docs: &[(&str, &[(i32, &str, i32)])]) -> Vec<u8> {
+        fn varint(mut v: u64, out: &mut Vec<u8>) {
+            while v >= 0x80 {
+                out.push((v as u8) | 0x80);
+                v >>= 7;
+            }
+            out.push(v as u8);
+        }
+        fn ld(field: u32, payload: &[u8], out: &mut Vec<u8>) {
+            varint(((field as u64) << 3) | 2, out);
+            varint(payload.len() as u64, out);
+            out.extend_from_slice(payload);
+        }
+        let mut index = Vec::new();
+        for (path, occs) in docs {
+            let mut doc = Vec::new();
+            ld(1, path.as_bytes(), &mut doc);
+            for (line, symbol, roles) in occs.iter() {
+                let mut occ = Vec::new();
+                let mut range = Vec::new();
+                for v in [*line, 0, 4] {
+                    varint(v as u64, &mut range);
+                }
+                ld(1, &range, &mut occ);
+                ld(2, symbol.as_bytes(), &mut occ);
+                varint(3 << 3, &mut occ);
+                varint(*roles as u64, &mut occ);
+                ld(2, &occ, &mut doc);
+            }
+            ld(2, &doc, &mut index);
+        }
+        index
+    }
+
+    #[test]
+    fn scip_index_resolves_cross_file_reference_with_extracted_confidence() {
+        let dir = tempdir().unwrap();
+        let root = dir.path();
+        fs::write(root.join("a.rs"), "pub fn helper() {}\n").unwrap();
+        fs::write(root.join("b.rs"), "pub fn caller() {\n    renamed();\n}\n").unwrap();
+        let helper = "rust-analyzer cargo demo 0.1.0 a/helper().";
+        let caller = "rust-analyzer cargo demo 0.1.0 b/caller().";
+        fs::write(
+            root.join("index.scip"),
+            scip_bytes(&[
+                ("a.rs", &[(0, helper, 1)]),
+                ("b.rs", &[(0, caller, 1), (1, helper, 8)]),
+            ]),
+        )
+        .unwrap();
+
+        let app = LatticeApp::default_builtin().unwrap();
+        let outcome = app
+            .build(&BuildRequest {
+                root: root.to_path_buf(),
+                out_dir: root.join(".lattice"),
+                no_cache: true,
+                preset: PipelinePreset::Scip,
+                formats: vec!["json".to_string()],
+            })
+            .unwrap();
+        assert!(outcome.diagnostics.is_empty(), "{:?}", outcome.diagnostics);
+        let snap = GraphSnapshot::load_json(&outcome.graph_path).unwrap();
+        let helper_node = snap
+            .nodes
+            .iter()
+            .find(|n| n.meta.get("scip_symbol") == Some(&serde_json::json!(helper)))
+            .expect("helper enriched with scip_symbol");
+        let edge = snap
+            .links
+            .iter()
+            .find(|e| e.target == helper_node.id && e.source.contains("caller"))
+            .expect("caller -> helper resolved via SCIP symbol");
+        assert_eq!(edge.confidence, lattice_core::Confidence::Extracted);
+        assert!((edge.confidence_score - 1.0).abs() < f32::EPSILON);
+        assert_eq!(edge.line, 2);
+    }
 }

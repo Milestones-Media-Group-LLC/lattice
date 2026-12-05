@@ -1,5 +1,8 @@
 pub mod extractors;
 
+#[cfg(feature = "corpus-scip")]
+pub use extractors::scip::{decode_scip_index, ScipCorpusExtractor};
+
 use anyhow::{anyhow, Result};
 use ignore::WalkBuilder;
 use lattice_core::{
@@ -86,6 +89,9 @@ impl ExtractorRegistry {
         #[cfg(feature = "docs-json")]
         reg.register_file(Arc::new(extractors::json::JsonExtractor))
             .expect("valid built-in JsonExtractor");
+        #[cfg(feature = "corpus-scip")]
+        reg.register_corpus(Arc::new(extractors::scip::ScipCorpusExtractor::default()))
+            .expect("valid built-in ScipCorpusExtractor");
 
         reg
     }
@@ -350,11 +356,31 @@ fn sort_extraction_contents(ext: &mut FileExtraction) {
 fn merge_extraction(by_file: &mut BTreeMap<String, FileExtraction>, mut extra: FileExtraction) {
     sort_extraction_contents(&mut extra);
     if let Some(existing) = by_file.get_mut(&extra.source_file) {
-        existing.nodes.extend(extra.nodes);
+        // Same-id nodes keep the first (existing) node but gain meta keys / optional fields it
+        // lacks (e.g. `scip_symbol`). Insertion order is deterministic: existing, then extra.
+        let mut merged: BTreeMap<String, lattice_core::Node> = BTreeMap::new();
+        for node in existing.nodes.drain(..).chain(extra.nodes) {
+            match merged.get_mut(&node.id) {
+                Some(kept) => {
+                    for (k, v) in node.meta {
+                        kept.meta.entry(k).or_insert(v);
+                    }
+                    if kept.end_line.is_none() {
+                        kept.end_line = node.end_line;
+                    }
+                    if kept.signature.is_none() {
+                        kept.signature = node.signature;
+                    }
+                }
+                None => {
+                    merged.insert(node.id.clone(), node);
+                }
+            }
+        }
+        existing.nodes = merged.into_values().collect();
         existing.edges.extend(extra.edges);
         existing.pending_refs.extend(extra.pending_refs);
         sort_extraction_contents(existing);
-        existing.nodes.dedup_by(|a, b| a.id == b.id);
         existing.edges.dedup_by(|a, b| {
             a.source == b.source
                 && a.target == b.target
