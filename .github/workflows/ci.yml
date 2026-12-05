@@ -47,7 +47,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        feature: [lang-rust, docs-md, corpus-scip]
+        feature: [lang-rust, docs-md, corpus-scip, corpus-manifests, corpus-git]
     env:
       RUSTFLAGS: -D warnings
     steps:

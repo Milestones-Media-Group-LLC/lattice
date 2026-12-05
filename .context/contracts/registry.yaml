@@ -40,6 +40,8 @@ contracts:
       - crates/lattice-extract/src/extractors/json.rs
       - crates/lattice-extract/src/extractors/subprocess.rs
       - crates/lattice-extract/src/extractors/scip.rs
+      - crates/lattice-extract/src/extractors/manifest.rs
+      - crates/lattice-extract/src/extractors/git.rs
     consumers: [lattice_app]
     verification:
       - crates/lattice-extract/src/lib.rs
@@ -52,15 +54,19 @@ contracts:
       - crates/lattice-graph/src/lib.rs
       - crates/lattice-graph/src/index.rs
       - crates/lattice-graph/src/resolvers.rs
+      - crates/lattice-graph/src/manifest_resolver.rs
       - crates/lattice-graph/src/clustering.rs
       - crates/lattice-graph/src/passes.rs
+      - crates/lattice-graph/src/semantic.rs
       - crates/lattice-graph/src/diff.rs
       - crates/lattice-graph/src/pipeline.rs
       - crates/lattice-graph/src/query.rs
     consumers: [lattice_app]
     verification:
       - crates/lattice-graph/src/lib.rs
+      - crates/lattice-graph/src/manifest_resolver.rs
       - crates/lattice-graph/src/passes.rs
+      - crates/lattice-graph/src/semantic.rs
 
   - id: report_exports
     authority:
@@ -80,16 +86,19 @@ contracts:
     consumers: [lattice_app]
     verification:
       - crates/lattice-report/src/lib.rs
+      - crates/lattice-report/src/exporters/html.rs
 
   - id: mcp_stdio_protocol
     authority:
       - crates/lattice-mcp/src/lib.rs
     implementation:
       - crates/lattice-mcp/src/lib.rs
+      - crates/lattice-mcp/src/http.rs
       - crates/lattice-app/src/mcp_modules.rs
     consumers: [lattice_app, lattice_cli]
     verification:
       - crates/lattice-mcp/src/lib.rs
+      - crates/lattice-mcp/src/http.rs
       - crates/lattice-app/src/lib.rs
 
   - id: app_composition_shell
@@ -102,6 +111,9 @@ contracts:
       - crates/lattice-app/src/verify_context.rs
       - crates/lattice-app/src/federation.rs
       - crates/lattice-app/src/watch.rs
+      - crates/lattice-app/src/watch_adaptive.rs
+      - crates/lattice-app/src/scip_runner.rs
+      - crates/lattice-app/src/pr_impact.rs
       - crates/lattice-cli/src/main.rs
     consumers: [lattice_cli]
     verification:
@@ -119,6 +131,80 @@ contracts:
     consumers: [lattice_app]
     verification:
       - crates/lattice-extract/src/extractors/scip.rs
+
+  - id: scip_orchestration
+    authority:
+      - crates/lattice-app/src/scip_runner.rs
+    implementation:
+      - crates/lattice-app/src/scip_runner.rs
+      - crates/lattice-app/src/lib.rs
+      - crates/lattice-app/src/mcp_modules.rs
+      - crates/lattice-cli/src/main.rs
+    consumers: [lattice_cli]
+    verification:
+      - crates/lattice-app/src/scip_runner.rs
+
+  - id: manifest_cross_repo
+    authority:
+      - crates/lattice-extract/src/extractors/manifest.rs
+      - crates/lattice-graph/src/manifest_resolver.rs
+    implementation:
+      - crates/lattice-extract/src/extractors/manifest.rs
+      - crates/lattice-graph/src/index.rs
+      - crates/lattice-graph/src/manifest_resolver.rs
+      - crates/lattice-graph/src/pipeline.rs
+      - crates/lattice-app/src/federation.rs
+    consumers: [lattice_graph, lattice_app]
+    verification:
+      - crates/lattice-extract/src/extractors/manifest.rs
+      - crates/lattice-graph/src/manifest_resolver.rs
+      - crates/lattice-app/src/lib.rs
+
+  - id: git_history_and_search
+    authority:
+      - crates/lattice-extract/src/extractors/git.rs
+      - crates/lattice-graph/src/semantic.rs
+    implementation:
+      - crates/lattice-extract/src/extractors/git.rs
+      - crates/lattice-graph/src/semantic.rs
+      - crates/lattice-graph/src/pipeline.rs
+      - crates/lattice-app/src/lib.rs
+      - crates/lattice-app/src/mcp_modules.rs
+      - crates/lattice-cli/src/main.rs
+    consumers: [lattice_graph, lattice_app, lattice_cli]
+    verification:
+      - crates/lattice-extract/src/extractors/git.rs
+      - crates/lattice-graph/src/semantic.rs
+
+  - id: adaptive_watch_and_lod_ui
+    authority:
+      - crates/lattice-app/src/watch_adaptive.rs
+      - crates/lattice-report/src/exporters/html.rs
+    implementation:
+      - crates/lattice-app/src/watch_adaptive.rs
+      - crates/lattice-report/src/exporters/html.rs
+      - crates/lattice-app/src/lib.rs
+      - crates/lattice-cli/src/main.rs
+    consumers: [lattice_cli]
+    verification:
+      - crates/lattice-app/src/watch_adaptive.rs
+      - crates/lattice-report/src/exporters/html.rs
+
+  - id: http_mcp_and_pr_impact
+    authority:
+      - crates/lattice-mcp/src/http.rs
+      - crates/lattice-app/src/pr_impact.rs
+    implementation:
+      - crates/lattice-mcp/src/lib.rs
+      - crates/lattice-mcp/src/http.rs
+      - crates/lattice-app/src/pr_impact.rs
+      - crates/lattice-app/src/mcp_modules.rs
+      - crates/lattice-app/src/lib.rs
+      - crates/lattice-cli/src/main.rs
+    consumers: [lattice_cli]
+    verification:
+      - crates/lattice-mcp/src/http.rs
+      - crates/lattice-app/src/pr_impact.rs
 
   - id: monorepo_federation
     authority:
