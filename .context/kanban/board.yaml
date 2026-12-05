@@ -1,6 +1,6 @@
 version: 1
 board_id: lattice
-last_updated: "2026-11-28"
+last_updated: "2026-12-05"
 states:
   - BACKLOG
   - READY
@@ -21,8 +21,7 @@ tasks:
       - Taskfile.yml
       - crates/lattice-core/src/lib.rs
       - crates/lattice-extract/src/lib.rs
-      - crates/lattice-extract/src/ast.rs
-      - crates/lattice-extract/src/docs.rs
+      - crates/lattice-extract/src/extractors/mod.rs
       - crates/lattice-graph/src/lib.rs
       - crates/lattice-report/src/lib.rs
       - crates/lattice-mcp/src/lib.rs
@@ -41,19 +40,83 @@ tasks:
     blockers: []
 
   - id: LAT-002
-    title: Milestone 2 — Incremental watch mode, graph diff, Obsidian/GraphML/Cypher exporters, and SCIP/cross-repo federation
-    status: BACKLOG
-    owner: unassigned
+    title: Nano-Service, Strategy/Registry & MFE Shell Architecture (lattice-core service contracts, feature-gated extractors, GraphPipeline presets, ExporterRegistry Obsidian/GraphML/Cypher/Mermaid & MFE graph.html, pure McpServer, lattice-app host shell)
+    status: DONE
+    owner: primary_agent
     depends_on:
       - LAT-001
     scope:
+      - Cargo.toml
+      - README.md
+      - docs/designs/nano-service-architecture.md
+      - crates/lattice-core/src/lib.rs
+      - crates/lattice-core/src/service.rs
+      - crates/lattice-extract/Cargo.toml
+      - crates/lattice-extract/src/lib.rs
+      - crates/lattice-extract/src/extractors/mod.rs
+      - crates/lattice-extract/src/extractors/subprocess.rs
       - crates/lattice-graph/src/lib.rs
+      - crates/lattice-graph/src/pipeline.rs
+      - crates/lattice-graph/src/resolvers.rs
+      - crates/lattice-graph/src/clustering.rs
+      - crates/lattice-graph/src/passes.rs
+      - crates/lattice-graph/src/diff.rs
       - crates/lattice-report/src/lib.rs
+      - crates/lattice-report/src/registry.rs
+      - crates/lattice-report/src/exporters/html.rs
+      - crates/lattice-report/src/exporters/obsidian.rs
+      - crates/lattice-report/src/exporters/graphml.rs
+      - crates/lattice-report/src/exporters/cypher.rs
+      - crates/lattice-report/src/exporters/mermaid.rs
+      - crates/lattice-mcp/src/lib.rs
+      - crates/lattice-app/Cargo.toml
+      - crates/lattice-app/src/lib.rs
+      - crates/lattice-app/src/mcp_modules.rs
+      - crates/lattice-app/src/verify_context.rs
+      - crates/lattice-cli/src/main.rs
+      - .context/index.md
+      - .context/standards/invariants.md
+      - .context/system/platform-overview.md
+      - .context/system/verification.md
+      - .context/orchestration/agent-matrix.md
+      - .context/graph/knowledge_graph.yaml
+      - .context/contracts/registry.yaml
+      - .context/kanban/board.yaml
+    acceptance_criteria:
+      - L0 lattice-core ServiceDescriptor/ServiceRegistry/ServiceBoundary and versioned ExtractionCache keys (INV-07, INV-08)
+      - Strict L1 sibling isolation across lattice-extract, lattice-graph, lattice-report, and lattice-mcp (INV-04)
+      - Feature-gated ExtractorRegistry (lang-*, docs-*) plus SubprocessExtractor escape hatch
+      - Composable GraphPipeline presets (default, fast, federated, scip) with pluggable RefResolver, ClusteringStrategy, AnalysisPass, and DefaultDiffStrategy
+      - Zero-I/O ExporterRegistry with 7 formats (json, markdown, html, obsidian, graphml, cypher, mermaid) and Shadow-DOM MFE graph.html (LatticeBus + 4 panels + .fault-boundary)
+      - Pure McpServer router in lattice-mcp composed with 5 McpToolModules (15 tools) and CachedGraphHost inside L2 lattice-app
+    verification:
+      - working_directory: "."
+        command: "RUSTFLAGS=\"-D warnings\" cargo test --workspace"
+        result: "pass (all 7 workspace crates compiled and tested with warnings denied)"
+      - working_directory: "."
+        command: "RUSTFLAGS=\"-D warnings\" cargo test -p lattice-extract --no-default-features --features lang-rust && RUSTFLAGS=\"-D warnings\" cargo test -p lattice-extract --no-default-features --features docs-md"
+        result: "pass (feature-isolated extractor builds and tests verified)"
+      - working_directory: "."
+        command: "cargo run --bin lattice -- verify-context --root ."
+        result: "pass (YAML paths, repository references, and Markdown links verified)"
+    blockers: []
+
+  - id: LAT-003
+    title: Milestone 2 Remaining — Incremental watch mode, SCIP binary indexer, and multi-repo monorepo federation
+    status: BACKLOG
+    owner: unassigned
+    depends_on:
+      - LAT-002
+    scope:
+      - crates/lattice-extract/src/lib.rs
+      - crates/lattice-graph/src/resolvers.rs
+      - crates/lattice-graph/src/pipeline.rs
+      - crates/lattice-app/src/lib.rs
       - crates/lattice-cli/src/main.rs
     acceptance_criteria:
-      - Add `lattice diff <old> <new>` and `lattice watch` incremental file watcher
-      - Add Obsidian vault, GraphML, and Cypher exporters
+      - Add `lattice watch` incremental file watcher with debounced graph rebuilds
+      - Add native SCIP binary/protobuf indexer ingesting compiler-grade symbol and call-site edges
       - Support multi-repo federation indexing across the entire Milestones monorepo
     verification: []
     blockers: []
-    next_action: "Design incremental graph diff and multi-repo federation index schema."
+    next_action: "Design `lattice watch` debounced cache invalidation and SCIP index ingestion pipeline."
