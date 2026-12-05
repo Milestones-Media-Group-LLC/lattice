@@ -1,13 +1,21 @@
 pub mod federation;
 pub mod mcp_modules;
+pub mod pr_impact;
+pub mod scip_runner;
 pub mod verify_context;
 pub mod watch;
+pub mod watch_adaptive;
 
 pub use federation::{FederationOutcome, FederationRequest, RepoTarget};
-pub use lattice_graph::PipelinePreset;
+pub use lattice_graph::{PipelinePreset, SemanticSearchHit, SemanticSearchOptions};
 pub use mcp_modules::*;
+pub use pr_impact::{ImpactedSymbol, PrImpactReport, PrImpactRequest, RiskLevel};
+pub use scip_runner::{ScipIndexerPlan, ScipLanguage, ScipRunReport, ScipRunRequest};
 pub use verify_context::run_verify_context;
 pub use watch::{WatchConfig, WatchEvent};
+pub use watch_adaptive::{
+    AdaptiveDirTreeBackend, AdaptiveWatchConfig, PollingWatchBackend, ScanMetrics, WatchBackend,
+};
 
 use anyhow::Result;
 use lattice_core::{
@@ -16,7 +24,9 @@ use lattice_core::{
     GRAPH_SCHEMA_VERSION,
 };
 use lattice_extract::{extract_corpus_with, ExtractorRegistry};
-use lattice_graph::{DefaultDiffStrategy, GraphPipeline, QueryEngine, SnapshotDiffStrategy};
+use lattice_graph::{
+    DefaultDiffStrategy, GraphPipeline, QueryEngine, SemanticIndex, SnapshotDiffStrategy,
+};
 use lattice_mcp::McpServer;
 use lattice_report::ExporterRegistry;
 use serde::{Deserialize, Serialize};
@@ -151,6 +161,10 @@ impl LatticeApp {
                 "verify_context".to_string(),
                 "watch".to_string(),
                 "federate".to_string(),
+                "scip".to_string(),
+                "search".to_string(),
+                "pr_impact".to_string(),
+                "mcp_http".to_string(),
             ],
         })?;
 
@@ -180,6 +194,7 @@ impl LatticeApp {
         }
 
         registry.register(McpServer::new().descriptor())?;
+        registry.register(McpServer::new().http_descriptor())?;
         registry.register(build_tools_descriptor())?;
         registry.register(query_tools_descriptor())?;
         let exporter_ids = exporters.ids().into_iter().map(str::to_string).collect();
@@ -187,6 +202,9 @@ impl LatticeApp {
         registry.register(diff_tools_descriptor())?;
         registry.register(verify_tools_descriptor())?;
         registry.register(federation_tools_descriptor())?;
+        registry.register(semantic_tools_descriptor())?;
+        registry.register(pr_impact_tools_descriptor())?;
+        registry.register(scip_tools_descriptor())?;
 
         Ok(Self {
             registry,
@@ -327,14 +345,27 @@ impl LatticeApp {
         )))?;
         server.register(Arc::new(ReportToolsModule::new(
             Arc::clone(self),
-            default_graph,
+            default_graph.clone(),
         )))?;
         server.register(Arc::new(DiffToolsModule::new(Arc::clone(self))))?;
         server.register(Arc::new(VerifyToolsModule::new(
             Arc::clone(self),
             root.clone(),
         )))?;
-        server.register(Arc::new(FederationToolsModule::new(Arc::clone(self), root)))?;
+        server.register(Arc::new(FederationToolsModule::new(
+            Arc::clone(self),
+            root.clone(),
+        )))?;
+        server.register(Arc::new(SemanticToolsModule::new(
+            Arc::clone(self),
+            default_graph.clone(),
+        )))?;
+        server.register(Arc::new(PrImpactToolsModule::new(Arc::clone(self))))?;
+        server.register(Arc::new(ScipToolsModule::new(
+            Arc::clone(self),
+            root,
+            default_graph,
+        )))?;
         Ok(server)
     }
 
@@ -367,6 +398,40 @@ impl LatticeApp {
         on_event: impl FnMut(&WatchEvent) -> bool,
     ) -> Result<usize> {
         watch::run_watch(self, req, cfg, on_event)
+    }
+
+    /// Debounced incremental watch loop backed by a pluggable [`WatchBackend`] (e.g. [`AdaptiveDirTreeBackend`]).
+    pub fn watch_adaptive(
+        &self,
+        req: &BuildRequest,
+        cfg: &AdaptiveWatchConfig,
+        backend: &mut dyn WatchBackend,
+        on_event: impl FnMut(&WatchEvent) -> bool,
+    ) -> Result<usize> {
+        watch_adaptive::run_watch_with_backend(self, req, cfg, backend, on_event)
+    }
+
+    /// Deterministic BM25 + structural-centrality semantic search over a persisted `graph.json`.
+    pub fn search_semantic(
+        &self,
+        graph_path: &Path,
+        query: &str,
+        opts: &SemanticSearchOptions,
+    ) -> Result<Vec<SemanticSearchHit>> {
+        let engine = self.load_engine(graph_path)?;
+        let index = SemanticIndex::build(engine.snapshot());
+        Ok(index.search(query, opts))
+    }
+
+    /// Compare two `graph.json` snapshots to produce a PR blast-radius and risk report.
+    pub fn pr_impact(&self, req: &PrImpactRequest) -> Result<PrImpactReport> {
+        pr_impact::compute_pr_impact(req)
+    }
+
+    /// Discover and optionally invoke external SCIP indexers (`rust-analyzer`, `scip-dart`, etc.)
+    /// and merge generated `.scip` outputs into `<out_dir>/index.scip`.
+    pub fn scip_run(&self, req: &ScipRunRequest) -> Result<ScipRunReport> {
+        scip_runner::run_scip_indexers(req)
     }
 }
 
@@ -442,7 +507,10 @@ mod tests {
             "lattice_god_nodes",
             "lattice_impact",
             "lattice_path",
+            "lattice_pr_impact",
             "lattice_query",
+            "lattice_scip",
+            "lattice_search",
             "lattice_services",
             "lattice_status",
             "lattice_verify_context",
@@ -452,6 +520,7 @@ mod tests {
                 "missing expected MCP tool {expected}"
             );
         }
+        assert_eq!(tool_names.len(), 19);
 
         assert_eq!(lines[2]["result"]["isError"], false);
         assert_eq!(
@@ -650,5 +719,167 @@ mod tests {
         assert_eq!(edge.confidence, lattice_core::Confidence::Extracted);
         assert!((edge.confidence_score - 1.0).abs() < f32::EPSILON);
         assert_eq!(edge.line, 2);
+    }
+
+    #[test]
+    fn lat004_mcp_tools_and_cross_repo_manifest_federation_work_end_to_end() {
+        let dir = tempdir().unwrap();
+        let root = dir.path();
+
+        let app_repo = root.join("apps/web_app");
+        let lib_repo = root.join("libs/shared");
+        fs::create_dir_all(app_repo.join("lib")).unwrap();
+        fs::create_dir_all(app_repo.join("src")).unwrap();
+        fs::create_dir_all(lib_repo.join("lib")).unwrap();
+        fs::create_dir_all(lib_repo.join("src")).unwrap();
+
+        fs::write(app_repo.join(".gitrepo"), "[subrepo]\n").unwrap();
+        fs::write(lib_repo.join(".gitrepo"), "[subrepo]\n").unwrap();
+
+        fs::write(
+            lib_repo.join("pubspec.yaml"),
+            "name: shared_ui\ndependencies:\n  flutter:\n    sdk: flutter\n",
+        )
+        .unwrap();
+        fs::write(lib_repo.join("lib/bus.dart"), "class SharedBus {}\n").unwrap();
+        fs::write(
+            lib_repo.join("Cargo.toml"),
+            "[package]\nname = \"shared-core\"\nversion = \"0.1.0\"\n",
+        )
+        .unwrap();
+        fs::write(lib_repo.join("src/lib.rs"), "pub fn shared_init() {}\n").unwrap();
+
+        fs::write(
+            app_repo.join("pubspec.yaml"),
+            "name: web_app\ndependencies:\n  shared_ui: ^1.0.0\n",
+        )
+        .unwrap();
+        fs::write(
+            app_repo.join("lib/main.dart"),
+            "import 'package:shared_ui/bus.dart';\nvoid runApp() {}\n",
+        )
+        .unwrap();
+        fs::write(
+            app_repo.join("Cargo.toml"),
+            "[package]\nname = \"web-app\"\nversion = \"0.1.0\"\n[dependencies]\nshared-core = \"0.1\"\n",
+        )
+        .unwrap();
+        fs::write(
+            app_repo.join("src/main.rs"),
+            "use shared_core::shared_init;\nfn main() { shared_init(); }\n",
+        )
+        .unwrap();
+
+        let app = Arc::new(LatticeApp::default_builtin().unwrap());
+        let outcome = app
+            .federate(
+                root,
+                FederationRequest {
+                    repos: Vec::new(),
+                    out_dir: root.join(".lattice/federated"),
+                    use_cache: false,
+                    preset: PipelinePreset::Federated,
+                    formats: vec!["json".to_string(), "html".to_string()],
+                    html: true,
+                },
+            )
+            .unwrap();
+        assert_eq!(outcome.repos.len(), 2);
+
+        let fed_graph = root.join(".lattice/federated/graph.json");
+        let snap = GraphSnapshot::load_json(&fed_graph).unwrap();
+        let node_repo: std::collections::BTreeMap<&str, &str> = snap
+            .nodes
+            .iter()
+            .filter_map(|n| {
+                n.meta
+                    .get("repo")
+                    .and_then(|v| v.as_str())
+                    .map(|r| (n.id.as_str(), r))
+            })
+            .collect();
+
+        let has_cross_repo_manifest_edge = snap.links.iter().any(|e| {
+            e.confidence == lattice_core::Confidence::Extracted
+                && matches!(
+                    (
+                        node_repo.get(e.source.as_str()),
+                        node_repo.get(e.target.as_str())
+                    ),
+                    (Some(&"apps/web_app"), Some(&"libs/shared"))
+                )
+        });
+        assert!(
+            has_cross_repo_manifest_edge,
+            "expected cross-repo EXTRACTED edges from manifest/package linking without SCIP"
+        );
+
+        let html = fs::read_to_string(root.join(".lattice/federated/graph.html")).unwrap();
+        assert!(html.contains("\"community_graph\""));
+        assert!(html.contains("\"repos\""));
+
+        let server = app
+            .mcp_server(root.to_path_buf(), fed_graph.clone())
+            .unwrap();
+        let reqs = [
+            json!({
+                "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                "params": {
+                    "name": "lattice_search",
+                    "arguments": { "query": "shared_ui", "repo": "libs/shared", "limit": 5 }
+                }
+            }),
+            json!({
+                "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                "params": {
+                    "name": "lattice_scip",
+                    "arguments": { "root": app_repo.display().to_string(), "dry_run": true }
+                }
+            }),
+            json!({
+                "jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                "params": {
+                    "name": "lattice_pr_impact",
+                    "arguments": {
+                        "old": fed_graph.display().to_string(),
+                        "new": fed_graph.display().to_string(),
+                        "markdown": true
+                    }
+                }
+            }),
+        ];
+        let input: String = reqs
+            .iter()
+            .map(|r| format!("{}\n", serde_json::to_string(r).unwrap()))
+            .collect();
+        let mut out = Vec::new();
+        server
+            .serve_stdio(Cursor::new(input.as_bytes()), &mut out)
+            .unwrap();
+        let resps: Vec<Value> = String::from_utf8(out)
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(resps.len(), 3);
+        for (idx, resp) in resps.iter().enumerate() {
+            assert_eq!(resp["result"]["isError"], false, "resp {idx}: {resp}");
+        }
+        assert!(!resps[0]["result"]["structuredContent"]["hits"]
+            .as_array()
+            .unwrap()
+            .is_empty());
+        assert!(!resps[1]["result"]["structuredContent"]["plans"]
+            .as_array()
+            .unwrap()
+            .is_empty());
+        assert_eq!(
+            resps[2]["result"]["structuredContent"]["risk"],
+            json!("LOW")
+        );
+        assert!(resps[2]["result"]["structuredContent"]["markdown"]
+            .as_str()
+            .unwrap()
+            .contains("Risk"));
     }
 }
