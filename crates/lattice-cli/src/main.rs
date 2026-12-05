@@ -1,6 +1,8 @@
 use anyhow::{anyhow, Result};
 use clap::{Parser, Subcommand};
-use lattice_app::{BuildRequest, LatticeApp, PipelinePreset};
+use lattice_app::{
+    federation, BuildRequest, FederationRequest, LatticeApp, PipelinePreset, WatchConfig,
+};
 use lattice_core::{ExportBundle, ExportOptions, GraphSnapshot};
 use std::io;
 use std::path::PathBuf;
@@ -131,6 +133,48 @@ enum Commands {
     VerifyContext {
         #[arg(long, default_value = ".")]
         root: PathBuf,
+    },
+
+    /// Watch a repository and incrementally rebuild the graph on change (debounced polling)
+    Watch {
+        #[arg(default_value = ".")]
+        path: PathBuf,
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+        #[arg(long, default_value = "default")]
+        preset: String,
+        #[arg(long, value_delimiter = ',')]
+        format: Vec<String>,
+        #[arg(long)]
+        html: bool,
+        /// Polling interval in milliseconds
+        #[arg(long, default_value_t = 500)]
+        interval_ms: u64,
+        /// Quiet period required before rebuilding
+        #[arg(long, default_value_t = 300)]
+        debounce_ms: u64,
+        /// Stop after N rebuilds (0 = initial build only)
+        #[arg(long)]
+        max_rebuilds: Option<usize>,
+    },
+
+    /// Build one federated graph across monorepo subrepos (`.gitrepo` discovery or --repo name=path)
+    Federate {
+        #[arg(default_value = ".")]
+        root: PathBuf,
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+        /// Explicit repo targets `name=path` (repeatable); disables discovery
+        #[arg(long = "repo")]
+        repos: Vec<String>,
+        #[arg(long)]
+        no_cache: bool,
+        #[arg(long, default_value = "federated")]
+        preset: String,
+        #[arg(long, value_delimiter = ',')]
+        format: Vec<String>,
+        #[arg(long)]
+        html: bool,
     },
 }
 
@@ -433,6 +477,109 @@ fn run() -> Result<ExitCode> {
             } else {
                 ExitCode::FAILURE
             })
+        }
+        Commands::Watch {
+            path,
+            out,
+            preset,
+            mut format,
+            html,
+            interval_ms,
+            debounce_ms,
+            max_rebuilds,
+        } => {
+            let root = path.canonicalize().unwrap_or(path);
+            let out_dir = out.unwrap_or_else(|| root.join(".lattice"));
+            if html {
+                format.push("html".to_string());
+            }
+            let req = BuildRequest {
+                root,
+                out_dir,
+                no_cache: false,
+                preset: PipelinePreset::from_str(&preset)?,
+                formats: format,
+            };
+            let cfg = WatchConfig {
+                interval_ms,
+                debounce_ms,
+                max_rebuilds,
+            };
+            let json = cli.json;
+            app.watch(&req, &cfg, |ev| {
+                if json {
+                    if let Ok(line) = serde_json::to_string(&serde_json::json!({
+                        "rebuild_index": ev.rebuild_index,
+                        "changed_files": ev.changed_files,
+                        "outcome": ev.outcome,
+                    })) {
+                        println!("{line}");
+                    }
+                } else {
+                    println!(
+                        "[watch #{}] {} changed -> {} nodes, {} edges ({} parsed, {} cached)",
+                        ev.rebuild_index,
+                        ev.changed_files.len(),
+                        ev.outcome.stats.total_nodes,
+                        ev.outcome.stats.total_edges,
+                        ev.outcome.parsed_files,
+                        ev.outcome.cache_hits
+                    );
+                    for f in &ev.changed_files {
+                        println!("  ~ {f}");
+                    }
+                }
+                true
+            })?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Commands::Federate {
+            root,
+            out,
+            repos,
+            no_cache,
+            preset,
+            mut format,
+            html,
+        } => {
+            let root = root.canonicalize().unwrap_or(root);
+            let out_dir = out.unwrap_or_else(|| root.join(".lattice").join("federated"));
+            if html {
+                format.push("html".to_string());
+            }
+            let repos = repos
+                .iter()
+                .map(|s| federation::parse_repo_spec(s, &root))
+                .collect::<Result<Vec<_>>>()?;
+            let outcome = app.federate(
+                &root,
+                FederationRequest {
+                    repos,
+                    out_dir: out_dir.clone(),
+                    use_cache: !no_cache,
+                    preset: PipelinePreset::from_str(&preset)?,
+                    formats: format,
+                    html,
+                },
+            )?;
+            if cli.json {
+                println!("{}", serde_json::to_string_pretty(&outcome)?);
+            } else {
+                println!(
+                    "Federated Lattice graph: {} repos -> {} nodes, {} edges ({} parsed, {} cached, {} diagnostics)",
+                    outcome.repos.len(),
+                    outcome.total_nodes,
+                    outcome.total_edges,
+                    outcome.parsed_files,
+                    outcome.cache_hits,
+                    outcome.diagnostics_count
+                );
+                for r in &outcome.repos {
+                    println!("  {:<28} {:>6} files {:>7} nodes", r.name, r.files, r.nodes);
+                }
+                println!("  out: {}", out_dir.display());
+            }
+            Ok(ExitCode::SUCCESS)
         }
     }
 }
