@@ -3,6 +3,7 @@ use crate::clustering::{
     LouvainPhase1Strategy, MultiLevelLouvainStrategy,
 };
 use crate::index::{GraphIndex, IndexedGraph};
+use crate::manifest_resolver::ManifestRefResolver;
 use crate::passes::{
     AnalysisPass, BoundaryAuditPass, GodNodesPass, ImportCyclesPass, PassOutput,
     SurprisingBridgesPass,
@@ -10,6 +11,7 @@ use crate::passes::{
 use crate::resolvers::{
     FederatedRepoResolver, HeuristicResolver, LangAwareResolver, RefResolver, ScipRefResolver,
 };
+use crate::semantic::ChurnHotspotsPass;
 use anyhow::{anyhow, Result};
 use lattice_core::{
     validate_provenance, Confidence, DiagnosticSeverity, Edge, EdgeKind, FileExtraction,
@@ -131,12 +133,14 @@ impl GraphPipeline {
             PipelinePreset::Default => Self::builder()
                 .with_resolver(ScipRefResolver)
                 .with_resolver(LangAwareResolver)
+                .with_resolver(ManifestRefResolver)
                 .with_resolver(HeuristicResolver)
                 .with_clustering(LouvainPhase1Strategy)
                 .with_pass(GodNodesPass::default())
                 .with_pass(SurprisingBridgesPass::default())
                 .with_pass(ImportCyclesPass)
                 .with_pass(BoundaryAuditPass)
+                .with_pass(ChurnHotspotsPass::default())
                 .build(),
             PipelinePreset::Fast => Self::builder()
                 .with_resolver(HeuristicResolver)
@@ -147,6 +151,7 @@ impl GraphPipeline {
             PipelinePreset::Federated => Self::builder()
                 .with_resolver(ScipRefResolver)
                 .with_resolver(LangAwareResolver)
+                .with_resolver(ManifestRefResolver)
                 .with_resolver(FederatedRepoResolver)
                 .with_resolver(HeuristicResolver)
                 .with_clustering(BoundaryClusteringStrategy)
@@ -154,10 +159,12 @@ impl GraphPipeline {
                 .with_pass(SurprisingBridgesPass::default())
                 .with_pass(ImportCyclesPass)
                 .with_pass(BoundaryAuditPass)
+                .with_pass(ChurnHotspotsPass::default())
                 .build(),
             PipelinePreset::Scip => Self::builder()
                 .with_resolver(ScipRefResolver)
                 .with_resolver(LangAwareResolver)
+                .with_resolver(ManifestRefResolver)
                 .with_resolver(FederatedRepoResolver)
                 .with_resolver(HeuristicResolver)
                 .with_clustering(MultiLevelLouvainStrategy)
@@ -165,6 +172,7 @@ impl GraphPipeline {
                 .with_pass(SurprisingBridgesPass::default())
                 .with_pass(ImportCyclesPass)
                 .with_pass(BoundaryAuditPass)
+                .with_pass(ChurnHotspotsPass::default())
                 .build(),
         }
     }

@@ -21,6 +21,10 @@ pub mod markdown;
 #[cfg(feature = "docs-yaml")]
 pub mod yaml;
 
+#[cfg(feature = "corpus-git")]
+pub mod git;
+#[cfg(feature = "corpus-manifests")]
+pub mod manifest;
 #[cfg(feature = "corpus-scip")]
 pub mod scip;
 

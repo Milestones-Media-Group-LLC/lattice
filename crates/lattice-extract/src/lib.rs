@@ -1,5 +1,9 @@
 pub mod extractors;
 
+#[cfg(feature = "corpus-git")]
+pub use extractors::git::{GitHistoryConfig, GitHistoryCorpusExtractor};
+#[cfg(feature = "corpus-manifests")]
+pub use extractors::manifest::ManifestCorpusExtractor;
 #[cfg(feature = "corpus-scip")]
 pub use extractors::scip::{decode_scip_index, ScipCorpusExtractor};
 
@@ -92,6 +96,14 @@ impl ExtractorRegistry {
         #[cfg(feature = "corpus-scip")]
         reg.register_corpus(Arc::new(extractors::scip::ScipCorpusExtractor::default()))
             .expect("valid built-in ScipCorpusExtractor");
+        #[cfg(feature = "corpus-manifests")]
+        reg.register_corpus(Arc::new(extractors::manifest::ManifestCorpusExtractor))
+            .expect("valid built-in ManifestCorpusExtractor");
+        #[cfg(feature = "corpus-git")]
+        reg.register_corpus(Arc::new(
+            extractors::git::GitHistoryCorpusExtractor::default(),
+        ))
+        .expect("valid built-in GitHistoryCorpusExtractor");
 
         reg
     }
