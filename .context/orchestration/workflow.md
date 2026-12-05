@@ -20,7 +20,7 @@ Lattice follows Milestones Media Group's **Two-Trunk Modified Git Flow** for con
    - `aarch64-apple-darwin` (`.tar.gz`)
    - `x86_64-apple-darwin` (`.tar.gz`)
    - `x86_64-pc-windows-msvc` (`.zip`)
-   Then publishes `SHA256SUMS.txt`, checksum-updated `lattice.rb` Homebrew formula, `install.sh`, and all 5 archives to GitHub Releases. Set `promote=true` (manually via workflow dispatch or automatically via `LATTICE_AUTO_PROMOTE=true`) to promote a hardened RC commit directly to stable `vX.Y.Z`.
+   Then publishes `SHA256SUMS.txt`, checksum-updated `lattice.rb` Homebrew formula, `install.sh`, and all 5 archives to GitHub Releases. Only the latest **4** RC pre-releases (`vX.Y.Z-rc.N`) are retained at a time (older RC releases & tags are automatically pruned while all stable `vX.Y.Z` releases are kept permanently). Set `promote=true` (manual dispatch or `LATTICE_AUTO_PROMOTE=true`) to promote any hardened RC commit to stable `vX.Y.Z`.
 
 ## Versioning & Version Bumps
 

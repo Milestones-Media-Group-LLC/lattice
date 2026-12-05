@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass
+import json
 from pathlib import Path
 import re
 import subprocess
@@ -357,6 +358,59 @@ def compute_next_rc(
     return (f"v{target_base[0]}.{target_base[1]}.{target_base[2]}-rc.{next_num}", False)
 
 
+def _flatten_release_payload(payload: object) -> list[dict]:
+    if not isinstance(payload, list):
+        raise ValueError("Expected JSON array of GitHub release objects")
+    out: list[dict] = []
+    for item in payload:
+        if isinstance(item, dict):
+            out.append(item)
+        elif isinstance(item, list):
+            for nested in item:
+                if isinstance(nested, dict):
+                    out.append(nested)
+    return out
+
+
+def select_stale_rc_releases(
+    releases: Iterable[dict],
+    keep: int = 4,
+    protect_tag: Optional[str] = None,
+) -> list[str]:
+    """Returns stale RC release tags older than the newest `keep` non-draft RC prereleases."""
+    if keep < 1:
+        raise ValueError("keep must be >= 1")
+
+    by_tag: dict[str, ParsedTag] = {}
+    for rel in releases:
+        if not isinstance(rel, dict):
+            continue
+        if rel.get("draft") or not rel.get("prerelease"):
+            continue
+        raw_tag = rel.get("tag_name")
+        if not isinstance(raw_tag, str):
+            continue
+        parsed = parse_tag(raw_tag)
+        if parsed is None or parsed.rc is None:
+            continue
+        by_tag[parsed.raw] = parsed
+
+    ordered_desc = sorted(
+        by_tag.values(),
+        key=lambda p: (p.major, p.minor, p.patch, p.rc or 0),
+        reverse=True,
+    )
+    kept = {p.raw for p in ordered_desc[:keep]}
+    if protect_tag:
+        cleaned = protect_tag.strip()
+        if cleaned:
+            kept.add(cleaned)
+
+    stale_desc = [p.raw for p in ordered_desc if p.raw not in kept]
+    stale_desc.reverse()
+    return stale_desc
+
+
 def resolve_rc_from_git(root: Path, rc_input: str, main_ref: str) -> tuple[str, str, str]:
     main_sha = git_stdout(root, ["rev-parse", f"{main_ref}^{{commit}}"])
     all_raw_tags = [t.strip() for t in git_stdout(root, ["tag", "-l", "v*"]).splitlines() if t.strip()]
@@ -523,6 +577,49 @@ class ReleaseVersionTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 resolve_rc_from_git(root, "v0.1.9-rc.1", "main")
 
+    def test_select_stale_rc_releases_retention(self) -> None:
+        def rel(tag: str, prerelease: bool = True, draft: bool = False) -> dict:
+            return {"tag_name": tag, "prerelease": prerelease, "draft": draft}
+
+        # <= 4 RCs keeps everything.
+        self.assertEqual(
+            select_stale_rc_releases(
+                [rel("v0.1.0-rc.1"), rel("v0.1.0-rc.2"), rel("v0.1.0-rc.3"), rel("v0.1.0-rc.4")],
+                keep=4,
+            ),
+            [],
+        )
+
+        # Keeps newest 4 RCs across versions; never touches stable, draft, or non-RC releases.
+        mixed = [
+            rel("v0.1.0", prerelease=False),
+            rel("v0.1.0-rc.1"),
+            rel("v0.1.0-rc.2"),
+            rel("v0.1.0-rc.3"),
+            rel("v0.1.1-rc.1"),
+            rel("v0.1.1-rc.2"),
+            rel("v0.1.1-rc.3"),
+            rel("v0.1.1-rc.4", draft=True),
+            rel("v0.1.0-custom"),
+        ]
+        self.assertEqual(
+            select_stale_rc_releases(mixed, keep=4),
+            ["v0.1.0-rc.1", "v0.1.0-rc.2"],
+        )
+
+        # protect_tag preserves an explicit tag even if older than the top N.
+        self.assertEqual(
+            select_stale_rc_releases(mixed, keep=4, protect_tag="v0.1.0-rc.1"),
+            ["v0.1.0-rc.2"],
+        )
+
+        # Flattening supports both flat arrays and `gh api --paginate --slurp` nested arrays.
+        nested = [[rel("v0.1.0-rc.1"), rel("v0.1.0-rc.2")], [rel("v0.1.0-rc.3"), rel("v0.1.0-rc.4"), rel("v0.1.0-rc.5")]]
+        self.assertEqual(
+            select_stale_rc_releases(_flatten_release_payload(nested), keep=4),
+            ["v0.1.0-rc.1"],
+        )
+
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(
@@ -542,6 +639,13 @@ def main(argv: list[str]) -> int:
     p_next.add_argument("--root", type=Path, default=Path("."))
     p_next.add_argument("--sha", type=str, default="HEAD")
     p_next.add_argument("--format", choices=("text", "kv"), default="text")
+
+    p_prune = sub.add_parser(
+        "prune-rc-candidates",
+        help="Read GitHub Releases JSON from stdin and list stale RC tags beyond --keep",
+    )
+    p_prune.add_argument("--keep", type=int, default=4)
+    p_prune.add_argument("--protect", type=str, default=None)
 
     p_resolve = sub.add_parser("resolve-rc", help="Resolve and verify RC tag on main")
     p_resolve.add_argument("rc_tag", type=str)
@@ -576,6 +680,15 @@ def main(argv: list[str]) -> int:
             print(f"existing={'true' if existing else 'false'}")
         else:
             print(next_tag)
+        return 0
+
+    if args.cmd == "prune-rc-candidates":
+        raw_stdin = sys.stdin.read().strip()
+        releases = _flatten_release_payload(json.loads(raw_stdin)) if raw_stdin else []
+        for stale in select_stale_rc_releases(
+            releases, keep=args.keep, protect_tag=args.protect
+        ):
+            print(stale)
         return 0
 
     if args.cmd == "resolve-rc":
