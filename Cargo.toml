@@ -6,6 +6,7 @@ members = [
     "crates/lattice-graph",
     "crates/lattice-report",
     "crates/lattice-mcp",
+    "crates/lattice-app",
     "crates/lattice-cli",
 ]
 
@@ -40,3 +41,4 @@ lattice-extract = { path = "crates/lattice-extract" }
 lattice-graph = { path = "crates/lattice-graph" }
 lattice-report = { path = "crates/lattice-report" }
 lattice-mcp = { path = "crates/lattice-mcp" }
+lattice-app = { path = "crates/lattice-app" }

@@ -360,11 +360,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
-name = "lattice-cli"
+name = "lattice-app"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "clap",
  "lattice-core",
  "lattice-extract",
  "lattice-graph",
@@ -373,6 +372,19 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml",
+ "tempfile",
+]
+
+[[package]]
+name = "lattice-cli"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "lattice-app",
+ "lattice-core",
+ "lattice-mcp",
+ "serde_json",
 ]
 
 [[package]]
@@ -425,11 +437,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "lattice-core",
- "lattice-extract",
- "lattice-graph",
- "lattice-report",
  "serde_json",
- "tempfile",
 ]
 
 [[package]]

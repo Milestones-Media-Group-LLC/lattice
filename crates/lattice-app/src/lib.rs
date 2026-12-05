@@ -1,0 +1,482 @@
+pub mod mcp_modules;
+pub mod verify_context;
+
+pub use lattice_graph::PipelinePreset;
+pub use mcp_modules::*;
+pub use verify_context::run_verify_context;
+
+use anyhow::Result;
+use lattice_core::{
+    ExportBundle, ExportOptions, ExtractionCache, GraphDiff, GraphSnapshot, GraphStats,
+    ServiceDescriptor, ServiceDiagnostic, ServiceKind, ServiceRegistry, VerifyContextReport,
+    GRAPH_SCHEMA_VERSION,
+};
+use lattice_extract::{extract_corpus_with, ExtractorRegistry};
+use lattice_graph::{DefaultDiffStrategy, GraphPipeline, QueryEngine, SnapshotDiffStrategy};
+use lattice_mcp::McpServer;
+use lattice_report::ExporterRegistry;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::SystemTime;
+
+#[derive(Debug, Clone)]
+pub struct BuildRequest {
+    pub root: PathBuf,
+    pub out_dir: PathBuf,
+    pub no_cache: bool,
+    pub preset: PipelinePreset,
+    pub formats: Vec<String>,
+}
+
+impl Default for BuildRequest {
+    fn default() -> Self {
+        Self {
+            root: PathBuf::from("."),
+            out_dir: PathBuf::from(".lattice"),
+            no_cache: false,
+            preset: PipelinePreset::Default,
+            formats: vec!["json".to_string(), "markdown".to_string()],
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BuildOutcome {
+    pub graph_path: PathBuf,
+    pub report_path: Option<PathBuf>,
+    pub written_files: Vec<PathBuf>,
+    pub cache_hits: usize,
+    pub parsed_files: usize,
+    pub diagnostics: Vec<ServiceDiagnostic>,
+    pub stats: GraphStats,
+}
+
+struct EngineCacheEntry {
+    path: PathBuf,
+    modified: Option<SystemTime>,
+    len: u64,
+    engine: Arc<QueryEngine>,
+}
+
+/// In-memory `graph.json` query cache keyed by canonical path, file length, and modification time.
+#[derive(Default)]
+pub struct CachedGraphHost {
+    entry: Mutex<Option<EngineCacheEntry>>,
+    reloads: AtomicUsize,
+}
+
+impl CachedGraphHost {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn load(&self, path: &Path) -> Result<Arc<QueryEngine>> {
+        let canonical = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+        let meta = fs::metadata(&canonical).ok();
+        let modified = meta.as_ref().and_then(|m| m.modified().ok());
+        let len = meta.as_ref().map(|m| m.len()).unwrap_or(0);
+
+        {
+            let guard = self.entry.lock().expect("CachedGraphHost mutex poisoned");
+            if let Some(cached) = guard.as_ref() {
+                if cached.path == canonical
+                    && cached.modified.is_some()
+                    && cached.modified == modified
+                    && cached.len == len
+                {
+                    return Ok(Arc::clone(&cached.engine));
+                }
+            }
+        }
+
+        let snap = GraphSnapshot::load_json(&canonical)?;
+        let engine = Arc::new(QueryEngine::from_snapshot(snap));
+        self.reloads.fetch_add(1, Ordering::Relaxed);
+
+        let mut guard = self.entry.lock().expect("CachedGraphHost mutex poisoned");
+        *guard = Some(EngineCacheEntry {
+            path: canonical,
+            modified,
+            len,
+            engine: Arc::clone(&engine),
+        });
+        Ok(engine)
+    }
+
+    pub fn invalidate(&self) {
+        let mut guard = self.entry.lock().expect("CachedGraphHost mutex poisoned");
+        *guard = None;
+    }
+
+    pub fn reload_count(&self) -> usize {
+        self.reloads.load(Ordering::Relaxed)
+    }
+}
+
+/// L2 composition shell wiring all isolated L1 nano-services (`extract`, `graph`, `report`, `mcp`)
+/// under a unified [`ServiceRegistry`] validated against [`GRAPH_SCHEMA_VERSION`].
+pub struct LatticeApp {
+    registry: ServiceRegistry,
+    extractors: ExtractorRegistry,
+    exporters: ExporterRegistry,
+    default_preset: PipelinePreset,
+    graph_cache: CachedGraphHost,
+}
+
+impl LatticeApp {
+    pub fn default_builtin() -> Result<Self> {
+        let extractors = ExtractorRegistry::default_builtin();
+        let exporters = ExporterRegistry::default_builtin();
+        let mut registry = ServiceRegistry::new();
+
+        registry.register(ServiceDescriptor {
+            id: "app.lattice_host".to_string(),
+            kind: ServiceKind::Host,
+            version: env!("CARGO_PKG_VERSION").to_string(),
+            contract_req: format!("^{GRAPH_SCHEMA_VERSION}"),
+            priority: 0,
+            capabilities: vec![
+                "build".to_string(),
+                "query".to_string(),
+                "export".to_string(),
+                "diff".to_string(),
+                "verify_context".to_string(),
+            ],
+        })?;
+
+        for desc in extractors.descriptors() {
+            registry.register(desc)?;
+        }
+
+        for preset in [
+            PipelinePreset::Default,
+            PipelinePreset::Fast,
+            PipelinePreset::Federated,
+            PipelinePreset::Scip,
+        ] {
+            for desc in GraphPipeline::preset(preset).descriptors() {
+                if registry.get(&desc.id).is_none() {
+                    registry.register(desc)?;
+                }
+            }
+        }
+        let diff_desc = DefaultDiffStrategy.descriptor();
+        if registry.get(&diff_desc.id).is_none() {
+            registry.register(diff_desc)?;
+        }
+
+        for desc in exporters.descriptors() {
+            registry.register(desc)?;
+        }
+
+        registry.register(McpServer::new().descriptor())?;
+        registry.register(build_tools_descriptor())?;
+        registry.register(query_tools_descriptor())?;
+        let exporter_ids = exporters.ids().into_iter().map(str::to_string).collect();
+        registry.register(report_tools_descriptor(exporter_ids))?;
+        registry.register(diff_tools_descriptor())?;
+        registry.register(verify_tools_descriptor())?;
+
+        Ok(Self {
+            registry,
+            extractors,
+            exporters,
+            default_preset: PipelinePreset::Default,
+            graph_cache: CachedGraphHost::new(),
+        })
+    }
+
+    pub fn default_preset(&self) -> PipelinePreset {
+        self.default_preset
+    }
+
+    pub fn extractors(&self) -> &ExtractorRegistry {
+        &self.extractors
+    }
+
+    pub fn exporters(&self) -> &ExporterRegistry {
+        &self.exporters
+    }
+
+    pub fn services(&self) -> Vec<ServiceDescriptor> {
+        self.registry.descriptors().into_iter().cloned().collect()
+    }
+
+    pub fn engine_reload_count(&self) -> usize {
+        self.graph_cache.reload_count()
+    }
+
+    pub fn build(&self, req: &BuildRequest) -> Result<BuildOutcome> {
+        let root = req.root.canonicalize().unwrap_or_else(|_| req.root.clone());
+        let cache_path = req.out_dir.join("cache.json");
+        let loaded_cache = (!req.no_cache).then(|| ExtractionCache::load(&cache_path));
+
+        let corpus = extract_corpus_with(&root, loaded_cache.as_ref(), &self.extractors)?;
+        let pipeline = GraphPipeline::preset(req.preset);
+        let snap = pipeline.build_with_diagnostics(
+            &root.display().to_string(),
+            &corpus.extractions,
+            corpus.diagnostics.clone(),
+        );
+
+        let mut selected_formats = BTreeSet::new();
+        selected_formats.insert("json".to_string());
+        selected_formats.insert("markdown".to_string());
+        for fmt in &req.formats {
+            let trimmed = fmt.trim();
+            if !trimmed.is_empty() {
+                selected_formats.insert(trimmed.to_string());
+            }
+        }
+
+        let opts = ExportOptions::default();
+        let mut written_files = Vec::new();
+        for fmt in &selected_formats {
+            let bundle = self.exporters.export(fmt, &snap, &opts)?;
+            let mut paths = ExporterRegistry::write_bundle(&bundle, &req.out_dir)?;
+            written_files.append(&mut paths);
+        }
+        written_files.sort();
+        written_files.dedup();
+
+        corpus.updated_cache.save(&cache_path)?;
+        self.graph_cache.invalidate();
+
+        Ok(BuildOutcome {
+            graph_path: req.out_dir.join("graph.json"),
+            report_path: Some(req.out_dir.join("GRAPH_REPORT.md")),
+            written_files,
+            cache_hits: corpus.cache_hits,
+            parsed_files: corpus.parsed_files,
+            diagnostics: snap.diagnostics,
+            stats: snap.stats,
+        })
+    }
+
+    pub fn load_engine(&self, graph_path: &Path) -> Result<Arc<QueryEngine>> {
+        self.graph_cache.load(graph_path)
+    }
+
+    pub fn render_bundle(
+        &self,
+        snap: &GraphSnapshot,
+        format: &str,
+        opts: &ExportOptions,
+    ) -> Result<ExportBundle> {
+        self.exporters.export(format, snap, opts)
+    }
+
+    pub fn export_snapshot(
+        &self,
+        snap: &GraphSnapshot,
+        format: &str,
+        out_dir: &Path,
+        opts: &ExportOptions,
+    ) -> Result<Vec<PathBuf>> {
+        let bundle = self.exporters.export(format, snap, opts)?;
+        ExporterRegistry::write_bundle(&bundle, out_dir)
+    }
+
+    pub fn export(
+        &self,
+        graph_path: &Path,
+        format: &str,
+        out_dir: &Path,
+        opts: &ExportOptions,
+    ) -> Result<Vec<PathBuf>> {
+        let snap = GraphSnapshot::load_json(graph_path)?;
+        self.export_snapshot(&snap, format, out_dir, opts)
+    }
+
+    pub fn diff(&self, old_graph: &Path, new_graph: &Path) -> Result<GraphDiff> {
+        let old = GraphSnapshot::load_json(old_graph)?;
+        let new = GraphSnapshot::load_json(new_graph)?;
+        Ok(DefaultDiffStrategy.diff(&old, &new))
+    }
+
+    pub fn verify_context(&self, root: &Path) -> Result<VerifyContextReport> {
+        let canonical = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+        run_verify_context(&canonical)
+    }
+
+    pub fn mcp_server(
+        self: &Arc<Self>,
+        root: PathBuf,
+        default_graph: PathBuf,
+    ) -> Result<McpServer> {
+        let mut server = McpServer::new();
+        server.register(Arc::new(BuildToolsModule::new(
+            Arc::clone(self),
+            root.clone(),
+            default_graph.clone(),
+        )))?;
+        server.register(Arc::new(QueryToolsModule::new(
+            Arc::clone(self),
+            default_graph.clone(),
+        )))?;
+        server.register(Arc::new(ReportToolsModule::new(
+            Arc::clone(self),
+            default_graph,
+        )))?;
+        server.register(Arc::new(DiffToolsModule::new(Arc::clone(self))))?;
+        server.register(Arc::new(VerifyToolsModule::new(Arc::clone(self), root)))?;
+        Ok(server)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{json, Value};
+    use std::io::Cursor;
+    use tempfile::tempdir;
+
+    #[test]
+    fn end_to_end_mcp_builds_queries_exports_diffs_and_caches_by_mtime() {
+        let dir = tempdir().unwrap();
+        let root = dir.path();
+        fs::write(
+            root.join("app.rs"),
+            "pub fn entry() { worker(); }\npub fn worker() {}\n",
+        )
+        .unwrap();
+
+        let app = Arc::new(LatticeApp::default_builtin().unwrap());
+        let graph_path = root.join(".lattice/graph.json");
+        let server = app
+            .mcp_server(root.to_path_buf(), graph_path.clone())
+            .unwrap();
+
+        let reqs = [
+            json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}),
+            json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}),
+            json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"lattice_build","arguments":{}}}),
+            json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"lattice_callers","arguments":{"symbol":"worker"}}}),
+            json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"lattice_impact","arguments":{"symbol":"worker"}}}),
+            json!({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"lattice_status","arguments":{}}}),
+            json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"lattice_export","arguments":{"format":"obsidian"}}}),
+            json!({"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"lattice_export","arguments":{"format":"graphml"}}}),
+            json!({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"lattice_export","arguments":{"format":"cypher"}}}),
+            json!({"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"lattice_services","arguments":{}}}),
+        ];
+        let input: String = reqs
+            .iter()
+            .map(|r| format!("{}\n", serde_json::to_string(r).unwrap()))
+            .collect();
+
+        let mut output = Vec::new();
+        server
+            .serve_stdio(Cursor::new(input.as_bytes()), &mut output)
+            .unwrap();
+
+        let lines: Vec<Value> = String::from_utf8(output)
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+
+        assert_eq!(lines.len(), 10);
+
+        let tool_names: Vec<&str> = lines[1]["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["name"].as_str().unwrap())
+            .collect();
+        for expected in [
+            "lattice_build",
+            "lattice_callees",
+            "lattice_callers",
+            "lattice_communities",
+            "lattice_cycles",
+            "lattice_diff",
+            "lattice_explain",
+            "lattice_export",
+            "lattice_god_nodes",
+            "lattice_impact",
+            "lattice_path",
+            "lattice_query",
+            "lattice_services",
+            "lattice_status",
+            "lattice_verify_context",
+        ] {
+            assert!(
+                tool_names.contains(&expected),
+                "missing expected MCP tool {expected}"
+            );
+        }
+
+        assert_eq!(lines[2]["result"]["isError"], false);
+        assert_eq!(
+            lines[3]["result"]["structuredContent"]["callers"][0]["node"]["label"],
+            "entry"
+        );
+        assert_eq!(lines[4]["result"]["isError"], false);
+        assert_eq!(lines[5]["result"]["isError"], false);
+        // Repeated read queries must reuse cached QueryEngine without reloading disk.
+        assert_eq!(app.engine_reload_count(), 1);
+
+        assert!(root.join(".lattice/obsidian/INDEX.md").is_file());
+        assert!(root.join(".lattice/graph.graphml").is_file());
+        assert!(root.join(".lattice/graph.cypher").is_file());
+        assert!(!lines[9]["result"]["structuredContent"]["services"]
+            .as_array()
+            .unwrap()
+            .is_empty());
+
+        // Snapshot diff between v1 and v2
+        let old_graph = root.join("old_graph.json");
+        fs::copy(&graph_path, &old_graph).unwrap();
+        fs::write(
+            root.join("app.rs"),
+            "pub fn entry() { worker(); added_helper(); }\npub fn worker() {}\npub fn added_helper() {}\n",
+        )
+        .unwrap();
+
+        let diff_req = json!({
+            "jsonrpc": "2.0",
+            "id": 11,
+            "method": "tools/call",
+            "params": { "name": "lattice_build", "arguments": {} }
+        });
+        let diff_call = json!({
+            "jsonrpc": "2.0",
+            "id": 12,
+            "method": "tools/call",
+            "params": {
+                "name": "lattice_diff",
+                "arguments": {
+                    "old": old_graph.display().to_string(),
+                    "new": graph_path.display().to_string(),
+                    "html_out": root.join("diff_html").display().to_string()
+                }
+            }
+        });
+        let input2 = format!(
+            "{}\n{}\n",
+            serde_json::to_string(&diff_req).unwrap(),
+            serde_json::to_string(&diff_call).unwrap()
+        );
+        let mut out2 = Vec::new();
+        server
+            .serve_stdio(Cursor::new(input2.as_bytes()), &mut out2)
+            .unwrap();
+        let lines2: Vec<Value> = String::from_utf8(out2)
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(lines2.len(), 2);
+        assert_eq!(lines2[1]["result"]["isError"], false);
+        assert!(lines2[1]["result"]["structuredContent"]["added_nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|n| n["label"] == "added_helper"));
+        assert!(root.join("diff_html/graph.html").is_file());
+    }
+}
