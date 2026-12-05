@@ -51,8 +51,8 @@ Pull requests and release automation are governed by [`.context/orchestration/wo
 
 - **Target `integration` for all regular work:**
   Branch names must match `{user}/{type}/{slug}`, where `{type}` is one of `feature`, `fix`, `chore`, `docs`, `refactor`, `test`, `perf`, `ci`, `build`, `hotfix`, or `spike` (for example `alex/feature/ruby-extractor`), or recognized same-repository bot branches.
-- **Target `main` only for promotions or hotfixes from the same repository:**
-  `main` accepts only `integration`, `{user}/hotfix/{slug}`, or `{user}/promote/{slug}`. Merging into `main` triggers cross-platform `hardening.yml`, automatic `vX.Y.Z-rc.N` tagging (`rc-autotag.yml`), and 5-platform binary publishing (`release.yml`).
+- **Target `main` only for automated or manual promotions/hotfixes from the same repository:**
+  `main` accepts only `integration`, `{user}/hotfix/{slug}`, or `{user}/promote/{slug}` (including ephemeral `ci-bot/promote/integration-<sha>` branches created automatically once `hardening.yml` passes on `integration`), triggering automatic `vX.Y.Z-rc.N` microrelease tagging and 5-platform binary publishing (`release.yml`).
 - **No backmerges:** Never open `main -> integration` PRs; always rebase feature branches on `integration`.
 - **Single-source SemVer (`VERSION`):** Root [`VERSION`](VERSION) stays synchronized with root [`Cargo.toml`](Cargo.toml) and [`Cargo.lock`](Cargo.lock). Run `task version:check` to verify alignment or `task version:sync -- X.Y.Z` before opening a minor/major release bump PR (patch microreleases advance automatically after each stable release).
 
