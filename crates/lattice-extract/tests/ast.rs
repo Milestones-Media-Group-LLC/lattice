@@ -193,6 +193,24 @@ mod rust {
         let tree = parse(Lang::Rust, b"fn ( {").unwrap();
         assert!(tree.root_node().has_error());
     }
+
+    #[test]
+    fn rust_extractor_fails_closed_on_deep_nesting() {
+        use lattice_core::{FileExtractor, FileInput};
+        use lattice_extract::extractors::rust::RustExtractor;
+
+        let src = format!("fn f(){{{}1{}}}", "(".repeat(300), ")".repeat(300));
+        let input = FileInput {
+            rel_path: "deep.rs",
+            content_hash: "h",
+            bytes: src.as_bytes(),
+        };
+        let err = RustExtractor.extract(&input).unwrap_err();
+        assert!(
+            err.to_string().contains("AST depth limit"),
+            "unexpected error: {err}"
+        );
+    }
 }
 
 #[cfg(feature = "lang-python")]
