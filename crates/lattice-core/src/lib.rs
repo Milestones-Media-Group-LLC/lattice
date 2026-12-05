@@ -1,13 +1,18 @@
+pub mod service;
+
+pub use service::*;
+
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
 pub const GRAPH_SCHEMA_VERSION: &str = "1.0";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum NodeKind {
     File,
@@ -27,7 +32,7 @@ pub enum NodeKind {
     ConfigKey,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EdgeKind {
     Contains,
@@ -48,6 +53,28 @@ pub enum Confidence {
     Ambiguous,
 }
 
+impl Confidence {
+    const fn rank(self) -> u8 {
+        match self {
+            Self::Ambiguous => 0,
+            Self::Inferred => 1,
+            Self::Extracted => 2,
+        }
+    }
+}
+
+impl PartialOrd for Confidence {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Confidence {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.rank().cmp(&other.rank())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Node {
     pub id: String,
@@ -62,6 +89,8 @@ pub struct Node {
     pub community: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub signature: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub meta: BTreeMap<String, serde_json::Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -73,6 +102,8 @@ pub struct Edge {
     pub confidence_score: f32,
     pub source_file: String,
     pub line: usize,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub meta: BTreeMap<String, serde_json::Value>,
 }
 
 /// Unresolved symbol/import/call reference emitted per file and linked globally by `lattice-graph`.
@@ -90,6 +121,10 @@ pub struct FileExtraction {
     pub source_file: String,
     pub language: String,
     pub content_hash: String,
+    #[serde(default)]
+    pub extractor_id: String,
+    #[serde(default)]
+    pub extractor_version: String,
     pub nodes: Vec<Node>,
     pub edges: Vec<Edge>,
     pub pending_refs: Vec<PendingRef>,
@@ -153,14 +188,28 @@ pub struct GraphSnapshot {
     pub god_nodes: Vec<GodNode>,
     pub surprising_bridges: Vec<SurprisingBridge>,
     pub import_cycles: Vec<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub diagnostics: Vec<ServiceDiagnostic>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extensions: BTreeMap<String, serde_json::Value>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub meta: BTreeMap<String, serde_json::Value>,
 }
 
 impl GraphSnapshot {
+    pub fn to_json_pretty(&self) -> Result<String> {
+        Ok(serde_json::to_string_pretty(self)?)
+    }
+
+    pub fn from_json_str(raw: &str) -> Result<Self> {
+        Ok(serde_json::from_str(raw)?)
+    }
+
     pub fn save_json(&self, path: &Path) -> Result<()> {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
-        let encoded = serde_json::to_string_pretty(self)?;
+        let encoded = self.to_json_pretty()?;
         fs::write(path, encoded)
             .with_context(|| format!("failed to write graph JSON to {}", path.display()))
     }
@@ -168,9 +217,29 @@ impl GraphSnapshot {
     pub fn load_json(path: &Path) -> Result<Self> {
         let raw = fs::read_to_string(path)
             .with_context(|| format!("failed to read graph JSON from {}", path.display()))?;
-        serde_json::from_str(&raw)
+        Self::from_json_str(&raw)
             .with_context(|| format!("failed to parse graph JSON {}", path.display()))
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GraphDiff {
+    pub old_root: String,
+    pub new_root: String,
+    pub added_nodes: Vec<Node>,
+    pub removed_nodes: Vec<Node>,
+    pub added_edges: Vec<Edge>,
+    pub removed_edges: Vec<Edge>,
+    pub added_cycles: Vec<Vec<String>>,
+    pub resolved_cycles: Vec<Vec<String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VerifyContextReport {
+    pub ok: bool,
+    pub yaml_files_checked: usize,
+    pub markdown_files_checked: usize,
+    pub errors: Vec<String>,
 }
 
 /// Content-hash incremental extraction cache keyed by repository-relative file path.
@@ -257,6 +326,8 @@ mod tests {
                 source_file: "src/lib.rs".to_string(),
                 language: "rust".to_string(),
                 content_hash: sha256_hex(b"fn a() {}"),
+                extractor_id: "extractor.ast.rust".to_string(),
+                extractor_version: "0.1.0".to_string(),
                 nodes: vec![],
                 edges: vec![],
                 pending_refs: vec![],
@@ -265,5 +336,151 @@ mod tests {
         cache.save(&cache_path).unwrap();
         let loaded = ExtractionCache::load(&cache_path);
         assert!(loaded.files.contains_key("src/lib.rs"));
+    }
+
+    #[test]
+    fn confidence_orders_strictly_by_epistemic_strength() {
+        assert!(Confidence::Extracted > Confidence::Inferred);
+        assert!(Confidence::Inferred > Confidence::Ambiguous);
+    }
+
+    #[test]
+    fn contract_version_matching_and_registry_validation() {
+        assert!(contract_version_satisfies("1.0", "^1.0"));
+        assert!(contract_version_satisfies("1.0", ">=1.0"));
+        assert!(contract_version_satisfies("1.0", "1.0"));
+        assert!(!contract_version_satisfies("1.0", "^2.0"));
+        assert!(!contract_version_satisfies("1.0", ">=1.1"));
+
+        let mut reg = ServiceRegistry::new();
+        let desc = ServiceDescriptor {
+            id: "extractor.ast.rust".to_string(),
+            kind: ServiceKind::Extractor,
+            version: "0.1.0".to_string(),
+            contract_req: "^1.0".to_string(),
+            priority: 10,
+            capabilities: vec!["rs".to_string()],
+        };
+        reg.register(desc.clone()).unwrap();
+        assert!(reg.register(desc).is_err());
+
+        let incompatible = ServiceDescriptor {
+            id: "extractor.future".to_string(),
+            kind: ServiceKind::Extractor,
+            version: "2.0.0".to_string(),
+            contract_req: "^2.0".to_string(),
+            priority: 10,
+            capabilities: vec![],
+        };
+        assert!(reg.register(incompatible).is_err());
+    }
+
+    #[test]
+    fn service_boundary_captures_errors_and_panics() {
+        let ok_res: std::result::Result<usize, ServiceDiagnostic> =
+            ServiceBoundary::run("svc.test", Some("a.rs"), || Ok(42));
+        assert_eq!(ok_res.unwrap(), 42);
+
+        let err_res: std::result::Result<(), ServiceDiagnostic> =
+            ServiceBoundary::run("svc.test", Some("b.rs"), || {
+                Err(anyhow::anyhow!("bad syntax"))
+            });
+        let err_diag = err_res.unwrap_err();
+        assert_eq!(err_diag.service_id, "svc.test");
+        assert_eq!(err_diag.source_file.as_deref(), Some("b.rs"));
+        assert!(err_diag.message.contains("bad syntax"));
+
+        let panic_res: std::result::Result<(), ServiceDiagnostic> =
+            ServiceBoundary::run("svc.panic", Some("c.rs"), || -> Result<()> {
+                panic!("boom in grammar");
+            });
+        let panic_diag = panic_res.unwrap_err();
+        assert_eq!(panic_diag.service_id, "svc.panic");
+        assert!(panic_diag.message.contains("boom in grammar"));
+    }
+
+    #[test]
+    fn validate_provenance_enforces_inv01() {
+        let valid = Edge {
+            source: "a".into(),
+            target: "b".into(),
+            relation: EdgeKind::Calls,
+            confidence: Confidence::Extracted,
+            confidence_score: 0.9,
+            source_file: "src/lib.rs".into(),
+            line: 12,
+            meta: BTreeMap::new(),
+        };
+        assert!(validate_provenance(&valid).is_ok());
+
+        let mut bad_file = valid.clone();
+        bad_file.source_file = "   ".into();
+        assert!(validate_provenance(&bad_file).is_err());
+
+        let mut bad_line = valid.clone();
+        bad_line.line = 0;
+        assert!(validate_provenance(&bad_line).is_err());
+
+        let mut bad_score = valid;
+        bad_score.confidence_score = 1.5;
+        assert!(validate_provenance(&bad_score).is_err());
+    }
+
+    #[test]
+    fn deserializes_legacy_extraction_and_snapshot_json() {
+        let legacy_ext = r#"{
+            "source_file": "src/a.rs",
+            "language": "rust",
+            "content_hash": "abc",
+            "nodes": [{
+                "id": "file:src/a.rs",
+                "label": "a.rs",
+                "kind": "file",
+                "language": "rust",
+                "source_file": "src/a.rs",
+                "line": 1
+            }],
+            "edges": [{
+                "source": "a",
+                "target": "b",
+                "relation": "calls",
+                "confidence": "EXTRACTED",
+                "confidence_score": 1.0,
+                "source_file": "src/a.rs",
+                "line": 2
+            }],
+            "pending_refs": []
+        }"#;
+        let parsed_ext: FileExtraction = serde_json::from_str(legacy_ext).unwrap();
+        assert_eq!(parsed_ext.extractor_id, "");
+        assert!(parsed_ext.nodes[0].meta.is_empty());
+        assert!(parsed_ext.edges[0].meta.is_empty());
+
+        let legacy_snap = r#"{
+            "directed": true,
+            "multigraph": false,
+            "schema_version": "1.0",
+            "root": ".",
+            "stats": {
+                "total_files": 0,
+                "total_nodes": 0,
+                "total_edges": 0,
+                "extracted_edges": 0,
+                "inferred_edges": 0,
+                "ambiguous_edges": 0,
+                "communities": 0,
+                "languages": {}
+            },
+            "nodes": [],
+            "links": [],
+            "communities": [],
+            "god_nodes": [],
+            "surprising_bridges": [],
+            "import_cycles": []
+        }"#;
+        let parsed_snap = GraphSnapshot::from_json_str(legacy_snap).unwrap();
+        assert!(parsed_snap.diagnostics.is_empty());
+        assert!(parsed_snap.extensions.is_empty());
+        assert!(parsed_snap.meta.is_empty());
     }
 }
