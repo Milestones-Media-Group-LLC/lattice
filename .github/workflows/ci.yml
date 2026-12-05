@@ -2,12 +2,15 @@ name: Lattice CI
 
 on:
   pull_request:
+    branches: [integration]
+    types: [opened, edited, reopened, synchronize, ready_for_review]
   push:
-    branches: [integration, main]
+    branches: [integration]
+  workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -79,7 +82,6 @@ jobs:
           l1=(lattice-extract lattice-graph lattice-report lattice-mcp)
 
           direct_lattice_deps() {
-            # Skip the crate's own root line; keep only direct lattice-* deps.
             cargo tree -p "$1" --locked --depth 1 -e normal --prefix none \
               | tail -n +2 \
               | awk '{print $1}' \
@@ -102,8 +104,6 @@ jobs:
             done
           done
 
-          # lattice-cli must depend directly only on the lattice-* crates
-          # declared in crates/lattice-cli/Cargo.toml.
           expected="$(printf '%s\n' lattice-app lattice-core lattice-mcp | sort -u)"
           actual="$(direct_lattice_deps lattice-cli)"
           echo "lattice-cli direct lattice-* deps:"
@@ -114,6 +114,21 @@ jobs:
           fi
 
           exit "$status"
+
+  version_and_tooling:
+    name: Version sync & release tooling
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify version sync and release helper self-tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/release_version.py self-test
+          python3 scripts/release_version.py verify
+          python3 scripts/update_homebrew_formula.py --self-test
+          bash -n scripts/install.sh scripts/configure_github.sh
+          python3 -c 'import glob, json; [json.load(open(p)) for p in sorted(glob.glob(".github/rulesets/*.json"))]; print("Ruleset JSON files valid.")'
 
   dogfood:
     name: Dogfood (verify-context + self-graph)
@@ -128,8 +143,9 @@ jobs:
       - name: Build release binary into bin/lattice
         run: |
           mkdir -p bin
-          cargo build --release --locked --bin lattice
+          RUSTFLAGS="-D warnings" cargo build --release --locked --bin lattice
           cp target/release/lattice bin/lattice
+          ./bin/lattice --version
       - name: Verify .context/
         run: ./bin/lattice verify-context --root .
       - name: Build self knowledge graph
@@ -141,3 +157,15 @@ jobs:
           path: .lattice
           if-no-files-found: error
           include-hidden-files: true
+
+  gate:
+    name: All Quality Gates Passed
+    if: always()
+    needs: [fmt, test, features, isolation, version_and_tooling, dogfood]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all Tier 1 CI jobs to succeed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          python3 -c 'import json, os, sys; res = json.loads(os.environ["RESULTS"]); bad = {k: v["result"] for k, v in res.items() if v["result"] != "success"}; print("CI results:", {k: v["result"] for k, v in res.items()}); sys.exit(0 if not bad else 1)'

@@ -1,0 +1,180 @@
+name: Lattice Production Hardening
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hardening-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  origin:
+    name: Verify Promotion Origin (integration or hotfix -> main)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            if (context.eventName !== 'pull_request') {
+              if (context.ref !== 'refs/heads/main') {
+                core.setFailed(`Hardening dispatch must target refs/heads/main (got ${context.ref})`);
+              }
+              return;
+            }
+            const pr = context.payload.pull_request;
+            const sameRepo = pr.head.repo?.full_name === pr.base.repo?.full_name;
+            const validRef =
+              pr.head.ref === 'integration' ||
+              /^[A-Za-z0-9._-]+\/(promote|hotfix)\/[A-Za-z0-9._\/-]+$/.test(pr.head.ref);
+            if (!sameRepo || !validRef) {
+              core.setFailed(`Invalid promotion origin: ${pr.head.repo?.full_name}:${pr.head.ref} -> ${pr.base.ref}`);
+            }
+
+  contracts:
+    name: Contracts, Version & Context Invariants
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - name: Formatting check
+        run: cargo fmt --all -- --check
+      - name: Version sync & release script checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/release_version.py self-test
+          python3 scripts/release_version.py verify
+          python3 scripts/update_homebrew_formula.py --self-test
+          bash -n scripts/install.sh scripts/configure_github.sh
+          python3 -c 'import glob, json; [json.load(open(p)) for p in sorted(glob.glob(".github/rulesets/*.json"))]'
+      - name: Assert L1 sibling crate isolation (INV-04)
+        shell: bash
+        run: |
+          set -euo pipefail
+          l1=(lattice-extract lattice-graph lattice-report lattice-mcp)
+          direct_lattice_deps() {
+            cargo tree -p "$1" --locked --depth 1 -e normal --prefix none \
+              | tail -n +2 \
+              | awk '{print $1}' \
+              | grep -E '^lattice-' \
+              | sort -u || true
+          }
+          for crate in "${l1[@]}"; do
+            deps="$(direct_lattice_deps "$crate")"
+            for other in "${l1[@]}"; do
+              [[ "$other" == "$crate" ]] && continue
+              if grep -qx "$other" <<<"$deps"; then
+                echo "::error::INV-04 violation: $crate depends on $other"
+                exit 1
+              fi
+            done
+          done
+      - name: Verify .context/ invariants with built binary
+        run: |
+          mkdir -p bin
+          RUSTFLAGS="-D warnings" cargo build --release --locked --bin lattice
+          cp target/release/lattice bin/lattice
+          ./bin/lattice verify-context --root .
+
+  linux:
+    name: Linux Release Hardening
+    runs-on: ubuntu-latest
+    env:
+      RUSTFLAGS: -D warnings
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: hardening-linux
+      - name: Release workspace tests
+        run: cargo test --workspace --locked --release
+      - name: Feature isolation matrix
+        shell: bash
+        run: |
+          set -euo pipefail
+          for feat in lang-rust docs-md corpus-scip corpus-manifests corpus-git; do
+            cargo test -p lattice-extract --locked --no-default-features --features "$feat"
+          done
+      - name: Build release binary and run dogfood + CLI smoke checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p bin
+          cargo build --release --locked --bin lattice
+          cp target/release/lattice bin/lattice
+          ./bin/lattice --version
+          ./bin/lattice services >/dev/null
+          ./bin/lattice build . --out .lattice --html --format json,markdown,html,obsidian,graphml,cypher,mermaid
+          ./bin/lattice search "scip" --limit 3 --graph .lattice/graph.json
+          ./bin/lattice impact decode_scip_index --depth 2 --graph .lattice/graph.json
+
+  macos:
+    name: macOS Release Hardening
+    runs-on: macos-latest
+    env:
+      RUSTFLAGS: -D warnings
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: hardening-macos
+      - name: Workspace tests
+        run: cargo test --workspace --locked
+      - name: Build release binary and run smoke checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --release --locked --bin lattice
+          ./target/release/lattice --version
+          ./target/release/lattice services >/dev/null
+          ./target/release/lattice build . --out .lattice-smoke --preset fast
+
+  windows:
+    name: Windows Release Hardening
+    runs-on: windows-latest
+    env:
+      RUSTFLAGS: -D warnings
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: hardening-windows
+      - name: Workspace tests
+        run: cargo test --workspace --locked
+      - name: Build release binary and run smoke checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --release --locked --bin lattice
+          ./target/release/lattice.exe --version
+          ./target/release/lattice.exe services >/dev/null
+          ./target/release/lattice.exe build . --out .lattice-smoke --preset fast
+
+  gate:
+    name: Production Hardening Certified
+    if: always()
+    needs: [origin, contracts, linux, macos, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all Tier 2 hardening jobs to succeed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          python3 -c 'import json, os, sys; res = json.loads(os.environ["RESULTS"]); bad = {k: v["result"] for k, v in res.items() if v["result"] != "success"}; print("Hardening results:", {k: v["result"] for k, v in res.items()}); sys.exit(0 if not bad else 1)'
