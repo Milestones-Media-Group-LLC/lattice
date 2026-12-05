@@ -1,262 +1,184 @@
-use anyhow::{Context, Result};
-use lattice_core::GraphSnapshot;
+pub mod exporters;
+pub mod registry;
+
+pub use exporters::{
+    render_markdown, CypherExporter, GraphMlExporter, HtmlExporter, JsonExporter, MarkdownExporter,
+    MermaidExporter, ObsidianExporter,
+};
+pub use registry::ExporterRegistry;
+
+use anyhow::{bail, Context, Result};
+use lattice_core::{ExportBundle, ExportOptions, GraphExporter, GraphSnapshot};
 use std::fs;
 use std::path::Path;
 
 /// Render a Graphify-compatible `GRAPH_REPORT.md` architecture summary.
 pub fn render_markdown_report(snap: &GraphSnapshot) -> String {
-    let mut out = String::new();
-    out.push_str("# Lattice Knowledge Graph Report\n\n");
-    out.push_str(&format!("- **Root:** `{}`\n", snap.root));
-    out.push_str(&format!(
-        "- **Files indexed:** {}\n",
-        snap.stats.total_files
-    ));
-    out.push_str(&format!("- **Nodes:** {}\n", snap.stats.total_nodes));
-    out.push_str(&format!(
-        "- **Edges:** {} (`EXTRACTED`: {}, `INFERRED`: {}, `AMBIGUOUS`: {})\n",
-        snap.stats.total_edges,
-        snap.stats.extracted_edges,
-        snap.stats.inferred_edges,
-        snap.stats.ambiguous_edges
-    ));
-    out.push_str(&format!(
-        "- **Communities:** {}\n\n",
-        snap.stats.communities
-    ));
-
-    if !snap.stats.languages.is_empty() {
-        out.push_str("## Languages\n\n| Language | Files |\n| --- | ---: |\n");
-        for (lang, count) in &snap.stats.languages {
-            out.push_str(&format!("| `{lang}` | {count} |\n"));
-        }
-        out.push('\n');
-    }
-
-    if !snap.god_nodes.is_empty() {
-        out.push_str("## God Nodes (Highest Connectivity)\n\n");
-        out.push_str("| Symbol | Kind | File | Degree (In / Out) |\n| --- | --- | --- | ---: |\n");
-        for g in &snap.god_nodes {
-            out.push_str(&format!(
-                "| `{}` | `{:?}` | `{}` | {} ({} / {}) |\n",
-                g.label, g.kind, g.source_file, g.degree, g.in_degree, g.out_degree
-            ));
-        }
-        out.push('\n');
-    }
-
-    if !snap.communities.is_empty() {
-        out.push_str("## Communities (Subsystems)\n\n");
-        out.push_str(
-            "| ID | Label | Nodes | Cohesion | Languages |\n| ---: | --- | ---: | ---: | --- |\n",
-        );
-        for c in snap.communities.iter().take(25) {
-            out.push_str(&format!(
-                "| {} | `{}` | {} | {:.2} | {} |\n",
-                c.id,
-                c.label,
-                c.node_ids.len(),
-                c.cohesion,
-                c.languages.join(", ")
-            ));
-        }
-        out.push('\n');
-    }
-
-    if !snap.surprising_bridges.is_empty() {
-        out.push_str("## Cross-Community Bridges\n\n");
-        out.push_str("| Source | Target | Relation | Communities | Confidence |\n| --- | --- | --- | --- | --- |\n");
-        for b in &snap.surprising_bridges {
-            out.push_str(&format!(
-                "| `{}` | `{}` | `{:?}` | C{} → C{} | `{:?}` |\n",
-                b.source_label,
-                b.target_label,
-                b.relation,
-                b.source_community,
-                b.target_community,
-                b.confidence
-            ));
-        }
-        out.push('\n');
-    }
-
-    if !snap.import_cycles.is_empty() {
-        out.push_str("## Import Cycles\n\n");
-        for cycle in &snap.import_cycles {
-            out.push_str(&format!("- {}\n", cycle.join(" ↔ ")));
-        }
-        out.push('\n');
-    }
-
-    out.push_str("## Suggested Exploration Commands\n\n```bash\n");
-    if let Some(top) = snap.god_nodes.first() {
-        out.push_str(&format!("lattice explain \"{}\"\n", top.id));
-        out.push_str(&format!("lattice impact \"{}\"\n", top.id));
-    }
-    if let Some(bridge) = snap.surprising_bridges.first() {
-        out.push_str(&format!(
-            "lattice path \"{}\" \"{}\"\n",
-            bridge.source, bridge.target
-        ));
-    }
-    out.push_str("```\n");
-
-    out
+    render_markdown(snap)
 }
 
-/// Write `GRAPH_REPORT.md` to disk.
+/// Write `GRAPH_REPORT.md` to disk using [`MarkdownExporter`].
 pub fn write_markdown_report(snap: &GraphSnapshot, path: &Path) -> Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    fs::write(path, render_markdown_report(snap))
-        .with_context(|| format!("failed to write {}", path.display()))
+    write_single_export(&MarkdownExporter, snap, path)
 }
 
-/// Write a self-contained, zero-CDN interactive HTML explorer (`graph.html`).
+/// Write a self-contained, zero-CDN interactive HTML explorer (`graph.html`) using [`HtmlExporter`].
 pub fn write_interactive_html(snap: &GraphSnapshot, path: &Path) -> Result<()> {
+    write_single_export(&HtmlExporter, snap, path)
+}
+
+fn write_single_export(
+    exporter: &dyn GraphExporter,
+    snap: &GraphSnapshot,
+    path: &Path,
+) -> Result<()> {
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent)?;
+        }
     }
-    // Cap embedded view to top 400 nodes by degree for smooth 60fps canvas rendering.
-    let mut node_subset = snap.nodes.clone();
-    node_subset.truncate(400);
-    let kept: std::collections::HashSet<&str> = node_subset.iter().map(|n| n.id.as_str()).collect();
-    let link_subset: Vec<_> = snap
-        .links
-        .iter()
-        .filter(|e| kept.contains(e.source.as_str()) && kept.contains(e.target.as_str()))
-        .cloned()
-        .collect();
-
-    let payload = serde_json::json!({
-        "stats": snap.stats,
-        "nodes": node_subset,
-        "links": link_subset,
-        "communities": snap.communities,
-    });
-    let json_data = serde_json::to_string(&payload)?.replace("</", "<\\/");
-
-    let html = format!(
-        r#"<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>Lattice Knowledge Graph</title>
-<style>
-  * {{ box-sizing: border-box; }}
-  body {{ margin: 0; background: #0b1020; color: #e2e8f0; font-family: system-ui, -apple-system, sans-serif; display: flex; height: 100vh; overflow: hidden; }}
-  aside {{ width: 320px; border-right: 1px solid #1e293b; padding: 16px; overflow-y: auto; background: #0f172a; }}
-  main {{ flex: 1; position: relative; }}
-  canvas {{ width: 100%; height: 100%; display: block; }}
-  h1 {{ font-size: 16px; margin: 0 0 8px; letter-spacing: 0.04em; color: #38bdf8; }}
-  input {{ width: 100%; padding: 8px 10px; border-radius: 6px; border: 1px solid #334155; background: #020617; color: #f8fafc; margin-bottom: 12px; }}
-  .stat {{ font-size: 12px; color: #94a3b8; margin-bottom: 12px; line-height: 1.5; }}
-  .item {{ padding: 6px 8px; border-radius: 6px; cursor: pointer; font-size: 12px; border: 1px solid transparent; margin-bottom: 4px; }}
-  .item:hover {{ background: #1e293b; border-color: #334155; }}
-  .meta {{ font-size: 11px; color: #64748b; }}
-</style>
-</head>
-<body>
-<aside>
-  <h1>LATTICE GRAPH</h1>
-  <div class="stat" id="stats"></div>
-  <input id="search" placeholder="Filter nodes or files..." />
-  <div id="list"></div>
-</aside>
-<main><canvas id="c"></canvas></main>
-<script>
-const DATA = {json_data};
-const palette = ['#38bdf8','#34d399','#f472b6','#fbbf24','#a78bfa','#fb7185','#2dd4bf','#f97316'];
-const canvas = document.getElementById('c');
-const ctx = canvas.getContext('2d');
-const statsEl = document.getElementById('stats');
-const listEl = document.getElementById('list');
-const searchEl = document.getElementById('search');
-
-statsEl.innerHTML = `Files: <b>${{DATA.stats.total_files}}</b> · Nodes: <b>${{DATA.stats.total_nodes}}</b> · Edges: <b>${{DATA.stats.total_edges}}</b> · Communities: <b>${{DATA.stats.communities}}</b>`;
-
-const nodes = DATA.nodes.map((n, i) => {{
-  const angle = (i / Math.max(1, DATA.nodes.length)) * Math.PI * 2;
-  const r = 160 + ((n.community || 0) % 5) * 45;
-  return {{ ...n, x: Math.cos(angle) * r, y: Math.sin(angle) * r, vx: 0, vy: 0 }};
-}});
-const byId = new Map(nodes.map(n => [n.id, n]));
-const links = DATA.links.map(l => ({{ ...l, s: byId.get(l.source), t: byId.get(l.target) }})).filter(l => l.s && l.t);
-
-let selected = null;
-function renderList(q = '') {{
-  const ql = q.toLowerCase();
-  const filtered = nodes.filter(n => !ql || n.label.toLowerCase().includes(ql) || n.source_file.toLowerCase().includes(ql)).slice(0, 80);
-  listEl.innerHTML = filtered.map(n => `<div class="item" data-id="${{n.id}}"><b>${{n.label}}</b><div class="meta">${{n.kind}} · ${{n.source_file}}:${{n.line}}</div></div>`).join('');
-  listEl.querySelectorAll('.item').forEach(el => el.onclick = () => {{ selected = byId.get(el.dataset.id); }});
-}}
-searchEl.oninput = e => renderList(e.target.value);
-renderList();
-
-function resize() {{ canvas.width = canvas.clientWidth; canvas.height = canvas.clientHeight; }}
-window.onresize = resize; resize();
-
-let tick = 0;
-function step() {{
-  if (tick < 140) {{
-    for (let i = 0; i < nodes.length; i++) {{
-      for (let j = i + 1; j < nodes.length; j++) {{
-        const dx = nodes[j].x - nodes[i].x, dy = nodes[j].y - nodes[i].y;
-        const d2 = dx*dx + dy*dy + 80;
-        const f = 900 / d2;
-        nodes[i].vx -= dx * f * 0.01; nodes[i].vy -= dy * f * 0.01;
-        nodes[j].vx += dx * f * 0.01; nodes[j].vy += dy * f * 0.01;
-      }}
-    }}
-    for (const l of links) {{
-      const dx = l.t.x - l.s.x, dy = l.t.y - l.s.y;
-      l.s.vx += dx * 0.008; l.s.vy += dy * 0.008;
-      l.t.vx -= dx * 0.008; l.t.vy -= dy * 0.008;
-    }}
-    for (const n of nodes) {{
-      n.vx = (n.vx - n.x * 0.002) * 0.84;
-      n.vy = (n.vy - n.y * 0.002) * 0.84;
-      n.x += n.vx; n.y += n.vy;
-    }}
-    tick++;
-  }}
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  ctx.save();
-  ctx.translate(canvas.width / 2, canvas.height / 2);
-  ctx.strokeStyle = 'rgba(148,163,184,0.18)';
-  for (const l of links) {{
-    ctx.beginPath(); ctx.moveTo(l.s.x, l.s.y); ctx.lineTo(l.t.x, l.t.y); ctx.stroke();
-  }}
-  for (const n of nodes) {{
-    const isSel = selected && selected.id === n.id;
-    ctx.fillStyle = isSel ? '#ffffff' : palette[(n.community || 0) % palette.length];
-    ctx.beginPath(); ctx.arc(n.x, n.y, isSel ? 7 : 4, 0, Math.PI * 2); ctx.fill();
-    if (isSel || n.kind === 'file') {{
-      ctx.fillStyle = '#cbd5e1'; ctx.font = '11px system-ui';
-      ctx.fillText(n.label, n.x + 8, n.y + 3);
-    }}
-  }}
-  ctx.restore();
-  requestAnimationFrame(step);
-}}
-requestAnimationFrame(step);
-</script>
-</body>
-</html>
-"#
-    );
-
-    fs::write(path, html).with_context(|| format!("failed to write {}", path.display()))
+    match exporter.export(snap, &ExportOptions::default())? {
+        ExportBundle::Single { bytes, .. } => {
+            fs::write(path, bytes).with_context(|| format!("failed to write {}", path.display()))
+        }
+        ExportBundle::Multi(_) => bail!(
+            "exporter '{}' produced multi-file bundle for single-file path {}",
+            exporter.format_id(),
+            path.display()
+        ),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lattice_core::{GraphStats, GRAPH_SCHEMA_VERSION};
+    use lattice_core::{
+        Community, Confidence, DiagnosticSeverity, Edge, EdgeKind, GodNode, GraphDiff, GraphStats,
+        Node, NodeKind, ServiceDescriptor, ServiceDiagnostic, ServiceKind, SurprisingBridge,
+        GRAPH_SCHEMA_VERSION,
+    };
     use std::collections::BTreeMap;
+    use std::path::PathBuf;
+    use std::sync::Arc;
     use tempfile::tempdir;
+
+    fn sample_node(id: &str, label: &str, file: &str, line: usize, comm: Option<usize>) -> Node {
+        Node {
+            id: id.to_string(),
+            label: label.to_string(),
+            kind: NodeKind::Function,
+            language: "rust".to_string(),
+            source_file: file.to_string(),
+            line,
+            end_line: Some(line + 5),
+            community: comm,
+            signature: None,
+            meta: BTreeMap::new(),
+        }
+    }
+
+    fn sample_edge(
+        source: &str,
+        target: &str,
+        relation: EdgeKind,
+        confidence: Confidence,
+        score: f32,
+        file: &str,
+        line: usize,
+    ) -> Edge {
+        Edge {
+            source: source.to_string(),
+            target: target.to_string(),
+            relation,
+            confidence,
+            confidence_score: score,
+            source_file: file.to_string(),
+            line,
+            meta: BTreeMap::new(),
+        }
+    }
+
+    fn sample_snapshot() -> GraphSnapshot {
+        let n1 = sample_node("n:alpha", "alpha", "src/a.rs", 10, Some(0));
+        let n2 = sample_node("n:beta", "beta<T>", "src/b.rs", 20, Some(1));
+        let n3 = sample_node("n:gamma", "O'Reilly & \"Co\"", "src/c.rs", 30, Some(0));
+        let e1 = sample_edge(
+            "n:alpha",
+            "n:beta",
+            EdgeKind::Calls,
+            Confidence::Extracted,
+            0.95,
+            "src/a.rs",
+            12,
+        );
+        let e2 = sample_edge(
+            "n:alpha",
+            "n:gamma",
+            EdgeKind::References,
+            Confidence::Inferred,
+            0.75,
+            "src/a.rs",
+            14,
+        );
+
+        GraphSnapshot {
+            directed: true,
+            multigraph: false,
+            schema_version: GRAPH_SCHEMA_VERSION.into(),
+            root: ".".into(),
+            stats: GraphStats {
+                total_files: 3,
+                total_nodes: 3,
+                total_edges: 2,
+                extracted_edges: 1,
+                inferred_edges: 1,
+                ambiguous_edges: 0,
+                communities: 2,
+                languages: BTreeMap::from([("rust".into(), 3)]),
+            },
+            nodes: vec![n1, n2, n3],
+            links: vec![e1, e2],
+            communities: vec![
+                Community {
+                    id: 0,
+                    label: "core".into(),
+                    node_ids: vec!["n:alpha".into(), "n:gamma".into()],
+                    cohesion: 0.9,
+                    languages: vec!["rust".into()],
+                },
+                Community {
+                    id: 1,
+                    label: "web".into(),
+                    node_ids: vec!["n:beta".into()],
+                    cohesion: 1.0,
+                    languages: vec!["rust".into()],
+                },
+            ],
+            god_nodes: vec![GodNode {
+                id: "n:alpha".into(),
+                label: "alpha".into(),
+                kind: NodeKind::Function,
+                source_file: "src/a.rs".into(),
+                degree: 2,
+                in_degree: 0,
+                out_degree: 2,
+            }],
+            surprising_bridges: vec![SurprisingBridge {
+                source: "n:alpha".into(),
+                source_label: "alpha".into(),
+                target: "n:beta".into(),
+                target_label: "beta<T>".into(),
+                source_community: 0,
+                target_community: 1,
+                relation: EdgeKind::Calls,
+                confidence: Confidence::Extracted,
+            }],
+            import_cycles: vec![vec!["src/a.rs".into(), "src/b.rs".into()]],
+            diagnostics: vec![],
+            extensions: BTreeMap::new(),
+            meta: BTreeMap::new(),
+        }
+    }
 
     #[test]
     fn writes_markdown_and_html_reports() {
@@ -281,6 +203,9 @@ mod tests {
             god_nodes: vec![],
             surprising_bridges: vec![],
             import_cycles: vec![],
+            diagnostics: vec![],
+            extensions: BTreeMap::new(),
+            meta: BTreeMap::new(),
         };
         let dir = tempdir().unwrap();
         let md = dir.path().join("GRAPH_REPORT.md");
@@ -291,5 +216,320 @@ mod tests {
             .unwrap()
             .contains("Lattice Knowledge Graph Report"));
         assert!(fs::read_to_string(html).unwrap().contains("LATTICE GRAPH"));
+    }
+
+    #[test]
+    fn registry_default_builtin_and_validation() {
+        let mut reg = ExporterRegistry::default_builtin();
+        assert_eq!(
+            reg.ids(),
+            vec!["cypher", "graphml", "html", "json", "markdown", "mermaid", "obsidian"]
+        );
+        let descs = reg.descriptors();
+        assert_eq!(descs.len(), 7);
+        for d in &descs {
+            assert_eq!(d.kind, ServiceKind::Exporter);
+        }
+
+        // Duplicate format_id rejected
+        assert!(reg.register(Arc::new(JsonExporter)).is_err());
+
+        // Incompatible contract_req rejected
+        struct BadContractExporter;
+        impl GraphExporter for BadContractExporter {
+            fn descriptor(&self) -> ServiceDescriptor {
+                ServiceDescriptor {
+                    id: "exporter.bad".into(),
+                    kind: ServiceKind::Exporter,
+                    version: "9.0.0".into(),
+                    contract_req: "^9.0".into(),
+                    priority: 99,
+                    capabilities: vec![],
+                }
+            }
+            fn format_id(&self) -> &'static str {
+                "bad"
+            }
+            fn export(&self, _snap: &GraphSnapshot, _opts: &ExportOptions) -> Result<ExportBundle> {
+                unreachable!()
+            }
+        }
+        assert!(reg.register(Arc::new(BadContractExporter)).is_err());
+
+        // Unknown format export fails cleanly
+        let snap = sample_snapshot();
+        assert!(reg
+            .export("unknown", &snap, &ExportOptions::default())
+            .is_err());
+    }
+
+    #[test]
+    fn json_and_markdown_preserve_graphify_keys_and_diagnostics() {
+        let reg = ExporterRegistry::default_builtin();
+        let mut snap = sample_snapshot();
+        snap.diagnostics.push(ServiceDiagnostic {
+            service_id: "extractor.ast.rust".into(),
+            severity: DiagnosticSeverity::Warning,
+            source_file: Some("src/broken.rs".into()),
+            message: "partial parse".into(),
+        });
+
+        let json_bundle = reg
+            .export("json", &snap, &ExportOptions::default())
+            .unwrap();
+        let ExportBundle::Single { filename, bytes } = json_bundle else {
+            panic!("expected single json bundle");
+        };
+        assert_eq!(filename, "graph.json");
+        let parsed: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(parsed["directed"], true);
+        assert_eq!(parsed["multigraph"], false);
+        assert_eq!(parsed["schema_version"], GRAPH_SCHEMA_VERSION);
+        assert!(parsed.get("nodes").is_some());
+        assert!(parsed.get("links").is_some());
+        assert!(parsed.get("communities").is_some());
+
+        let md_bundle = reg
+            .export("markdown", &snap, &ExportOptions::default())
+            .unwrap();
+        let ExportBundle::Single { filename, bytes } = md_bundle else {
+            panic!("expected single markdown bundle");
+        };
+        assert_eq!(filename, "GRAPH_REPORT.md");
+        let md = String::from_utf8(bytes).unwrap();
+        assert!(md.contains("# Lattice Knowledge Graph Report"));
+        assert!(md.contains("## Service Diagnostics"));
+        assert!(md.contains("extractor.ast.rust"));
+    }
+
+    #[test]
+    fn graphml_escapes_xml_and_emits_inv01_provenance() {
+        let snap = sample_snapshot();
+        let bundle = GraphMlExporter
+            .export(&snap, &ExportOptions::default())
+            .unwrap();
+        let ExportBundle::Single { filename, bytes } = bundle else {
+            panic!("expected single graphml bundle");
+        };
+        assert_eq!(filename, "graph.graphml");
+        let xml = String::from_utf8(bytes).unwrap();
+        assert!(xml.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"));
+        assert!(xml.contains("<graphml"));
+        // Escaping checks for <, &, ", '
+        assert!(xml.contains("beta&lt;T&gt;"));
+        assert!(xml.contains("O&apos;Reilly &amp; &quot;Co&quot;"));
+        // INV-01 edge provenance keys and values
+        assert!(xml.contains("attr.name=\"confidence\""));
+        assert!(xml.contains("attr.name=\"confidence_score\""));
+        assert!(xml.contains("attr.name=\"source_file\""));
+        assert!(xml.contains("attr.name=\"line\""));
+        assert!(xml.contains("<data key=\"d_confidence\">EXTRACTED</data>"));
+        assert!(xml.contains("<data key=\"d_confidence_score\">0.9500</data>"));
+        assert!(xml.contains("<data key=\"d_edge_source_file\">src/a.rs</data>"));
+        assert!(xml.contains("<data key=\"d_edge_line\">12</data>"));
+    }
+
+    #[test]
+    fn cypher_escapes_quotes_and_emits_inv01_provenance() {
+        let mut snap = sample_snapshot();
+        snap.nodes.push(sample_node(
+            "n:slash\\node",
+            "it's\\here",
+            "src/d.rs",
+            5,
+            None,
+        ));
+        let bundle = CypherExporter
+            .export(&snap, &ExportOptions::default())
+            .unwrap();
+        let ExportBundle::Single { filename, bytes } = bundle else {
+            panic!("expected single cypher bundle");
+        };
+        assert_eq!(filename, "graph.cypher");
+        let cypher = String::from_utf8(bytes).unwrap();
+        assert!(cypher.contains("MERGE (n:Node {id: 'n:slash\\\\node'})"));
+        assert!(cypher.contains("n.label = 'it\\'s\\\\here'"));
+        assert!(cypher.contains("MERGE (a)-[r:CALLS {source_file: 'src/a.rs', line: 12}]->(b)"));
+        assert!(cypher.contains("r.confidence = 'EXTRACTED', r.confidence_score = 0.9500"));
+        assert!(cypher.contains("r:REFERENCES"));
+    }
+
+    #[test]
+    fn obsidian_emits_deterministic_multi_file_bundle_and_writes_to_disk() {
+        let snap = sample_snapshot();
+        let reg = ExporterRegistry::default_builtin();
+        let bundle = reg
+            .export("obsidian", &snap, &ExportOptions::default())
+            .unwrap();
+
+        let ExportBundle::Multi(ref map) = bundle else {
+            panic!("expected multi-file obsidian bundle");
+        };
+        let keys: Vec<&PathBuf> = map.keys().collect();
+        assert_eq!(
+            keys,
+            vec![
+                &PathBuf::from("obsidian/INDEX.md"),
+                &PathBuf::from("obsidian/communities/C0.md"),
+                &PathBuf::from("obsidian/communities/C1.md"),
+            ]
+        );
+
+        let index_md = std::str::from_utf8(&map[&PathBuf::from("obsidian/INDEX.md")]).unwrap();
+        assert!(index_md.contains("[[C0]]"));
+        assert!(index_md.contains("[[C1]]"));
+
+        let c0_md =
+            std::str::from_utf8(&map[&PathBuf::from("obsidian/communities/C0.md")]).unwrap();
+        assert!(c0_md.contains("# C0: core"));
+        assert!(c0_md.contains("src/a.rs"));
+        assert!(c0_md.contains("## Internal Links"));
+        assert!(c0_md.contains("## Bridge Links"));
+        assert!(c0_md.contains("[[C1]]"));
+
+        let dir = tempdir().unwrap();
+        let written = ExporterRegistry::write_bundle(&bundle, dir.path()).unwrap();
+        assert_eq!(written.len(), 3);
+        for p in written {
+            assert!(p.exists());
+        }
+    }
+
+    #[test]
+    fn html_exporter_degree_truncation_shadow_dom_mfe_and_fault_boundaries() {
+        // Put two zero-degree nodes FIRST, and two high-degree nodes LAST,
+        // then cap max_html_nodes = 2 to prove degree sorting (not naive Vec::truncate).
+        let mut snap = sample_snapshot();
+        snap.nodes = vec![
+            sample_node("n:aaa_low1", "low1", "src/low1.rs", 1, Some(0)),
+            sample_node("n:bbb_low2", "low2", "src/low2.rs", 2, Some(0)),
+            sample_node("n:hub1", "hub1", "src/hub1.rs", 3, Some(1)),
+            sample_node("n:hub2", "hub2", "src/hub2.rs", 4, Some(1)),
+        ];
+        snap.links = vec![
+            sample_edge(
+                "n:hub1",
+                "n:hub2",
+                EdgeKind::Calls,
+                Confidence::Extracted,
+                1.0,
+                "src/hub1.rs",
+                10,
+            ),
+            sample_edge(
+                "n:hub2",
+                "n:hub1",
+                EdgeKind::References,
+                Confidence::Inferred,
+                0.8,
+                "src/hub2.rs",
+                11,
+            ),
+            // Edge touching low1 (degree 1 total, while hub1 & hub2 have degree 3 and 2)
+            sample_edge(
+                "n:hub1",
+                "n:aaa_low1",
+                EdgeKind::Imports,
+                Confidence::Extracted,
+                1.0,
+                "src/hub1.rs",
+                12,
+            ),
+        ];
+
+        let opts = ExportOptions {
+            max_html_nodes: Some(2),
+            diff: Some(GraphDiff {
+                old_root: "old".into(),
+                new_root: "new".into(),
+                added_nodes: vec![sample_node(
+                    "</script>evil",
+                    "</script>",
+                    "src/x.rs",
+                    1,
+                    None,
+                )],
+                removed_nodes: vec![],
+                added_edges: vec![],
+                removed_edges: vec![],
+                added_cycles: vec![],
+                resolved_cycles: vec![],
+            }),
+        };
+
+        let bundle = HtmlExporter.export(&snap, &opts).unwrap();
+        let ExportBundle::Single { filename, bytes } = bundle else {
+            panic!("expected single html bundle");
+        };
+        assert_eq!(filename, "graph.html");
+        let html = String::from_utf8(bytes).unwrap();
+
+        // Zero-CDN invariant
+        assert!(!html.contains("http://"));
+        assert!(!html.contains("https://"));
+
+        // Safe script tag escaping for embedded DATA
+        assert!(!html.contains("</script>evil"));
+        assert!(html.contains("<\\/script>evil"));
+
+        // Degree-priority truncation kept hub1 & hub2 and dropped aaa_low1 & bbb_low2
+        assert!(html.contains("\"n:hub1\""));
+        assert!(html.contains("\"n:hub2\""));
+        assert!(!html.contains("\"n:aaa_low1\""));
+        assert!(!html.contains("\"n:bbb_low2\""));
+
+        // MFE architecture: thin host shell, LatticeBus, 4 Shadow-DOM custom elements, fault boundaries
+        assert!(html.contains("<h1>LATTICE GRAPH</h1>"));
+        assert!(html.contains("class LatticeBus extends EventTarget"));
+        assert!(html.contains("attachShadow({ mode: 'open' })"));
+        assert!(html.contains("<lattice-canvas"));
+        assert!(html.contains("<lattice-communities"));
+        assert!(html.contains("<lattice-impact"));
+        assert!(html.contains("<lattice-diff"));
+        assert!(html.contains("class=\"fault-boundary\""));
+        assert!(html.contains("select-node"));
+        assert!(html.contains("focus-community"));
+        assert!(html.contains("show-impact"));
+        assert!(html.contains("show-diff"));
+    }
+
+    #[test]
+    fn mermaid_caps_at_80_edges_and_all_exporters_are_deterministic() {
+        let mut snap = sample_snapshot();
+        // Generate > 80 edges across communities to exercise community-summary capping
+        snap.links.clear();
+        for i in 0..120 {
+            let src = if i % 2 == 0 { "n:alpha" } else { "n:gamma" };
+            snap.links.push(sample_edge(
+                src,
+                "n:beta",
+                EdgeKind::Calls,
+                Confidence::Extracted,
+                1.0,
+                "src/a.rs",
+                i + 1,
+            ));
+        }
+
+        let mmd_bundle = MermaidExporter
+            .export(&snap, &ExportOptions::default())
+            .unwrap();
+        let ExportBundle::Single { filename, bytes } = mmd_bundle else {
+            panic!("expected single mermaid bundle");
+        };
+        assert_eq!(filename, "graph.mmd");
+        let mmd = String::from_utf8(bytes).unwrap();
+        assert!(mmd.starts_with("flowchart LR\n"));
+        assert!(mmd.contains("C0"));
+        assert!(mmd.contains("C1"));
+        assert!(mmd.lines().filter(|l| l.contains("-->")).count() <= 80);
+
+        // INV-02: Every built-in exporter produces identical bytes on repeated runs
+        let reg = ExporterRegistry::default_builtin();
+        for id in reg.ids() {
+            let a = reg.export(id, &snap, &ExportOptions::default()).unwrap();
+            let b = reg.export(id, &snap, &ExportOptions::default()).unwrap();
+            assert_eq!(a, b, "exporter '{id}' must be deterministic");
+        }
     }
 }
