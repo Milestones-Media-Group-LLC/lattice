@@ -145,3 +145,24 @@ nodes:
     related: [taskfile, lattice_cli, lattice_extract]
     tests: []
     contracts: [ci_gate]
+
+  - id: developer_docs
+    path: docs
+    files:
+      - README.md
+      - CONTRIBUTING.md
+      - docs/branding.md
+      - docs/getting-started.md
+      - docs/cli-reference.md
+      - docs/mcp-and-agents.md
+      - docs/monorepos-and-ci.md
+      - docs/extending-lattice.md
+      - docs/designs/nano-service-architecture.md
+      - docs/assets/lattice-banner.svg
+      - docs/assets/lattice-mark.svg
+      - docs/assets/lattice-pipeline.svg
+      - docs/assets/lattice-explorer-preview.svg
+      - docs/assets/lattice-social-preview.png
+    related: [taskfile, lattice_cli, lattice_app]
+    tests: []
+    contracts: [app_composition_shell, mcp_stdio_protocol]

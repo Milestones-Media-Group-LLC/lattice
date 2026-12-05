@@ -207,3 +207,39 @@ tasks:
         result: "pass (13 repos -> 31638 nodes, 53847 edges, 3093 cross-repo edges, community_graph + repos embedded in graph.html)"
     blockers: []
     next_action: "Open PR jlambright/feature/lat-004-platform-capabilities -> integration and confirm Lattice CI is green."
+
+  - id: LAT-005
+    title: Developer Onboarding, Brand Visual Identity & Documentation Suite
+    status: DONE
+    owner: brand_and_docs_team
+    depends_on:
+      - LAT-004
+    scope:
+      - README.md
+      - CONTRIBUTING.md
+      - docs/branding.md
+      - docs/getting-started.md
+      - docs/cli-reference.md
+      - docs/mcp-and-agents.md
+      - docs/monorepos-and-ci.md
+      - docs/extending-lattice.md
+      - docs/assets/lattice-banner.svg
+      - docs/assets/lattice-mark.svg
+      - docs/assets/lattice-pipeline.svg
+      - docs/assets/lattice-explorer-preview.svg
+      - docs/assets/lattice-social-preview.png
+      - .context/graph/knowledge_graph.yaml
+      - .context/kanban/board.yaml
+    acceptance_criteria:
+      - "Self-contained SVG brand suite (`lattice-banner.svg`, `lattice-mark.svg`, `lattice-pipeline.svg`, `lattice-explorer-preview.svg`), PNG social preview (`lattice-social-preview.png`), and `docs/branding.md` aligned with `html.rs` tokens"
+      - "Approachable marketing `README.md` with hero graphic, clear developer value prop, pipeline & explorer visuals, 60-second quick start, measured benchmarks, MCP snippet, and docs map"
+      - "Code-verified developer guides (`getting-started.md`, `cli-reference.md`, `mcp-and-agents.md`, `monorepos-and-ci.md`, `extending-lattice.md`, `CONTRIBUTING.md`) with zero broken relative links"
+    verification:
+      - working_directory: "."
+        command: "python3 XML/link validation across docs/assets/*.svg, README.md, CONTRIBUTING.md, docs/**/*.md"
+        result: "pass (4/4 SVGs valid XML with zero external URLs; all relative Markdown links verified on disk)"
+      - working_directory: "."
+        command: "cargo fmt --all -- --check && RUSTFLAGS=\"-D warnings\" cargo test --workspace --locked && ./bin/lattice verify-context --root . && ./bin/lattice build . --out .lattice --html"
+        result: "pass (92/92 workspace tests pass; 3 YAML + 13 MD context check pass; dogfood build passes cleanly)"
+    blockers: []
+    next_action: "Open branding/docs PR jlambright/docs/lattice-branding-and-developer-docs -> integration and confirm Lattice CI is green."
