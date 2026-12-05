@@ -12,10 +12,23 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 
+const fn resolve_cli_version(
+    override_ver: Option<&'static str>,
+    pkg_ver: &'static str,
+) -> &'static str {
+    match override_ver {
+        Some(v) if !v.is_empty() => v,
+        _ => pkg_ver,
+    }
+}
+
+const CLI_VERSION: &str =
+    resolve_cli_version(option_env!("LATTICE_VERSION"), env!("CARGO_PKG_VERSION"));
+
 #[derive(Parser)]
 #[command(
     name = "lattice",
-    version,
+    version = CLI_VERSION,
     about = "Deterministic Rust codebase knowledge graph, clustering, impact analysis, and stdio MCP server"
 )]
 struct Cli {
@@ -813,5 +826,20 @@ fn run() -> Result<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_cli_version;
+
+    #[test]
+    fn resolve_cli_version_prefers_non_empty_override() {
+        assert_eq!(
+            resolve_cli_version(Some("0.1.0-rc.1"), "0.1.0"),
+            "0.1.0-rc.1"
+        );
+        assert_eq!(resolve_cli_version(Some(""), "0.1.0"), "0.1.0");
+        assert_eq!(resolve_cli_version(None, "0.1.0"), "0.1.0");
     }
 }
