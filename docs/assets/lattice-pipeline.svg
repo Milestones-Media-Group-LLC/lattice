@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 340" width="1200" height="340" role="img" aria-label="Lattice 3-stage pipeline: Ingest, Build Graph, Explore and Automate">
+  <defs>
+    <clipPath id="pipe-clip">
+      <rect x="2" y="2" width="1196" height="336" rx="18"/>
+    </clipPath>
+    <pattern id="pipe-dots" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="12" cy="12" r="1" fill="#1e293b" opacity="0.65"/>
+    </pattern>
+    <linearGradient id="arrow1-grad" gradientUnits="userSpaceOnUse" x1="376" y1="170" x2="425" y2="170">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#34d399"/>
+    </linearGradient>
+    <linearGradient id="arrow2-grad" gradientUnits="userSpaceOnUse" x1="775" y1="170" x2="824" y2="170">
+      <stop offset="0%" stop-color="#34d399"/>
+      <stop offset="100%" stop-color="#a78bfa"/>
+    </linearGradient>
+    <radialGradient id="pipe-glow-1" cx="17%" cy="50%" r="28%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#0b1020" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="pipe-glow-2" cx="50%" cy="50%" r="28%">
+      <stop offset="0%" stop-color="#34d399" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#0b1020" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="pipe-glow-3" cx="83%" cy="50%" r="28%">
+      <stop offset="0%" stop-color="#a78bfa" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#0b1020" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="pipe-glow" x="-40%" y="-80%" width="180%" height="260%">
+      <feGaussianBlur stdDeviation="3"/>
+    </filter>
+  </defs>
+
+  <rect x="2" y="2" width="1196" height="336" rx="18" fill="#0b1020"/>
+  <g clip-path="url(#pipe-clip)">
+    <rect x="0" y="0" width="1200" height="340" fill="url(#pipe-dots)"/>
+    <rect x="0" y="0" width="1200" height="340" fill="url(#pipe-glow-1)"/>
+    <rect x="0" y="0" width="1200" height="340" fill="url(#pipe-glow-2)"/>
+    <rect x="0" y="0" width="1200" height="340" fill="url(#pipe-glow-3)"/>
+    
+  <g>
+    <rect x="32" y="22" width="338" height="296" rx="14" fill="#0f172a" stroke="#1e293b" stroke-width="1.5"/>
+    <path d="M 46 22 L 356 22" stroke="#38bdf8" stroke-width="3" stroke-linecap="round"/>
+    <rect x="48" y="36" width="88" height="22" rx="11" fill="#38bdf8" fill-opacity="0.14" stroke="#38bdf8" stroke-opacity="0.45" stroke-width="1"/>
+    <text x="92.0" y="50.5" text-anchor="middle" fill="#38bdf8" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10.5" font-weight="700">1. INGEST</text>
+    <text x="48" y="78" fill="#f8fafc" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="15.5" font-weight="700">Inputs</text>    <rect x="46" y="90" width="310" height="48" rx="8" fill="#020617" stroke="#1e293b" stroke-width="1"/>    <circle cx="58" cy="106" r="3" fill="#38bdf8"/>    <text x="67" y="109.5" fill="#e2e8f0" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.2" font-weight="600">7 Tree-sitter Grammars</text>    <text x="67" y="127" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="9.6">Rust · Dart · Go · Python · TS/JS · Proto</text>    <rect x="46" y="146" width="310" height="48" rx="8" fill="#020617" stroke="#1e293b" stroke-width="1"/>    <circle cx="58" cy="162" r="3" fill="#38bdf8"/>    <text x="67" y="165.5" fill="#e2e8f0" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.2" font-weight="600">Docs &amp; Configs</text>    <text x="67" y="183" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="9.6">MD · YAML · JSON</text>    <rect x="46" y="202" width="310" height="48" rx="8" fill="#020617" stroke="#1e293b" stroke-width="1"/>    <circle cx="58" cy="218" r="3" fill="#38bdf8"/>    <text x="67" y="221.5" fill="#e2e8f0" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.2" font-weight="600">Package Manifests</text>    <text x="67" y="239" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="9.6">Cargo · pubspec · go.mod</text>    <rect x="46" y="258" width="310" height="48" rx="8" fill="#020617" stroke="#1e293b" stroke-width="1"/>    <circle cx="58" cy="274" r="3" fill="#38bdf8"/>    <text x="67" y="277.5" fill="#e2e8f0" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.2" font-weight="600">Git History + Binary SCIP</text>    <text x="67" y="295" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="9.6">index.scip · churn &amp; Jaccard co-change</text>  </g>
+  <g>
+    <rect x="431" y="22" width="338" height="296" rx="14" fill="#0f172a" stroke="#1e293b" stroke-width="1.5"/>
+    <path d="M 445 22 L 755 22" stroke="#34d399" stroke-width="3" stroke-linecap="round"/>
+    <rect x="447" y="36" width="112" height="22" rx="11" fill="#34d399" fill-opacity="0.14" stroke="#34d399" stroke-opacity="0.45" stroke-width="1"/>
+    <text x="503.0" y="50.5" text-anchor="middle" fill="#34d399" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10.5" font-weight="700">2. BUILD GRAPH</text>
+    <text x="447" y="78" fill="#f8fafc" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="15.5" font-weight="700">Lattice Engine</text>    <rect x="445" y="90" width="310" height="48" rx="8" fill="#020617" stroke="#1e293b" stroke-width="1"/>    <circle cx="457" cy="106" r="3" fill="#34d399"/>    <text x="466" y="109.5" fill="#e2e8f0" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.2" font-weight="600">Parallel Rayon AST + SHA-256 Cache</text>    <text x="466" y="127" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="9.6">ignore walk · versioned cache key</text>    <rect x="445" y="146" width="310" height="48" rx="8" fill="#020617" stroke="#1e293b" stroke-width="1"/>    <circle cx="457" cy="162" r="3" fill="#34d399"/>    <text x="466" y="165.5" fill="#e2e8f0" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.2" font-weight="600">Epistemic Provenance</text>    <rect x="466" y="171" width="82" height="17" rx="8.5" fill="#34d399" fill-opacity="0.16" stroke="#34d399" stroke-opacity="0.45" stroke-width="0.9"/>    <text x="507.0" y="182.5" text-anchor="middle" fill="#34d399" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="9.2" font-weight="700">EXTRACTED</text>    <rect x="555" y="171" width="82" height="17" rx="8.5" fill="#38bdf8" fill-opacity="0.16" stroke="#38bdf8" stroke-opacity="0.45" stroke-width="0.9"/>    <text x="596.0" y="182.5" text-anchor="middle" fill="#38bdf8" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="9.2" font-weight="700">INFERRED</text>    <rect x="644" y="171" width="84" height="17" rx="8.5" fill="#fbbf24" fill-opacity="0.16" stroke="#fbbf24" stroke-opacity="0.45" stroke-width="0.9"/>    <text x="686.0" y="182.5" text-anchor="middle" fill="#fbbf24" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="9.2" font-weight="700">AMBIGUOUS</text>    <rect x="445" y="202" width="310" height="48" rx="8" fill="#020617" stroke="#1e293b" stroke-width="1"/>    <circle cx="457" cy="218" r="3" fill="#34d399"/>    <text x="466" y="221.5" fill="#e2e8f0" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.2" font-weight="600">Louvain Clustering + BM25 Search</text>    <text x="466" y="239" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="9.6">petgraph communities · semantic ranking</text>    <rect x="445" y="258" width="310" height="48" rx="8" fill="#020617" stroke="#1e293b" stroke-width="1"/>    <circle cx="457" cy="274" r="3" fill="#34d399"/>    <text x="466" y="277.5" fill="#e2e8f0" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.2" font-weight="600">Fault-Contained ServiceBoundary</text>    <text x="466" y="295" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="9.6">47 nano-services · INV-07 isolation</text>  </g>
+  <g>
+    <rect x="830" y="22" width="338" height="296" rx="14" fill="#0f172a" stroke="#1e293b" stroke-width="1.5"/>
+    <path d="M 844 22 L 1154 22" stroke="#a78bfa" stroke-width="3" stroke-linecap="round"/>
+    <rect x="846" y="36" width="156" height="22" rx="11" fill="#a78bfa" fill-opacity="0.14" stroke="#a78bfa" stroke-opacity="0.45" stroke-width="1"/>
+    <text x="924.0" y="50.5" text-anchor="middle" fill="#a78bfa" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="10.5" font-weight="700">3. EXPLORE &amp; AUTOMATE</text>
+    <text x="846" y="78" fill="#f8fafc" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="15.5" font-weight="700">Developer &amp; AI Surfaces</text>    <rect x="844" y="90" width="310" height="48" rx="8" fill="#020617" stroke="#1e293b" stroke-width="1"/>    <circle cx="856" cy="106" r="3" fill="#a78bfa"/>    <text x="865" y="109.5" fill="#e2e8f0" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.2" font-weight="600">17-Command CLI</text>    <text x="865" y="127" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="9.6">search · impact · pr-impact · watch · federate</text>    <rect x="844" y="146" width="310" height="48" rx="8" fill="#020617" stroke="#1e293b" stroke-width="1"/>    <circle cx="856" cy="162" r="3" fill="#a78bfa"/>    <text x="865" y="165.5" fill="#e2e8f0" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.2" font-weight="600">19-Tool MCP Server</text>    <text x="865" y="183" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="9.6">stdio + HTTP/SSE · JSON-RPC 2.0</text>    <rect x="844" y="202" width="310" height="48" rx="8" fill="#020617" stroke="#1e293b" stroke-width="1"/>    <circle cx="856" cy="218" r="3" fill="#a78bfa"/>    <text x="865" y="221.5" fill="#e2e8f0" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.2" font-weight="600">Zero-CDN graph.html</text>    <text x="865" y="239" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="9.6">Shadow-DOM + LOD · 4 MFE panels</text>    <rect x="844" y="258" width="310" height="48" rx="8" fill="#020617" stroke="#1e293b" stroke-width="1"/>    <circle cx="856" cy="274" r="3" fill="#a78bfa"/>    <text x="865" y="277.5" fill="#e2e8f0" font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12.2" font-weight="600">7 Exports</text>    <text x="865" y="295" fill="#94a3b8" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="9.6">JSON · Obsidian · Neo4j · GraphML · Mermaid</text>  </g>
+    
+  <g>
+    <!-- Arrow 1: Cyan -> Emerald -->
+    <line x1="376" y1="170" x2="414" y2="170" stroke="url(#arrow1-grad)" stroke-width="5" opacity="0.42" filter="url(#pipe-glow)"/>
+    <line x1="376" y1="170" x2="414" y2="170" stroke="url(#arrow1-grad)" stroke-width="2.6" stroke-linecap="round"/>
+    <circle cx="376" cy="170" r="3.5" fill="#38bdf8"/>
+    <polygon points="412,163.5 425,170 412,176.5" fill="#34d399"/>
+
+    <!-- Arrow 2: Emerald -> Violet -->
+    <line x1="775" y1="170" x2="813" y2="170" stroke="url(#arrow2-grad)" stroke-width="5" opacity="0.42" filter="url(#pipe-glow)"/>
+    <line x1="775" y1="170" x2="813" y2="170" stroke="url(#arrow2-grad)" stroke-width="2.6" stroke-linecap="round"/>
+    <circle cx="775" cy="170" r="3.5" fill="#34d399"/>
+    <polygon points="811,163.5 824,170 811,176.5" fill="#a78bfa"/>
+  </g>
+  </g>
+  <rect x="2" y="2" width="1196" height="336" rx="18" fill="none" stroke="#1e293b" stroke-width="2"/>
+</svg>
