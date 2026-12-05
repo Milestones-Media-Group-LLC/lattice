@@ -148,3 +148,62 @@ tasks:
         result: "pass (YAML paths, repository references, and Markdown links verified)"
     blockers: []
     next_action: "Open PR jlambright/feature/lat-003-watch-scip-federation -> integration and confirm Lattice CI is green."
+
+  - id: LAT-004
+    title: Platform Capabilities Wave — Manifest cross-repo linking, git churn/co-change & BM25 search, SCIP runner, adaptive watch & LOD UI, HTTP/SSE MCP & PR impact
+    status: DONE
+    owner: 5_sme_team
+    depends_on:
+      - LAT-003
+    scope:
+      - Cargo.toml
+      - README.md
+      - docs/designs/nano-service-architecture.md
+      - crates/lattice-extract/Cargo.toml
+      - crates/lattice-extract/src/lib.rs
+      - crates/lattice-extract/src/extractors/mod.rs
+      - crates/lattice-extract/src/extractors/manifest.rs
+      - crates/lattice-extract/src/extractors/git.rs
+      - crates/lattice-graph/src/lib.rs
+      - crates/lattice-graph/src/index.rs
+      - crates/lattice-graph/src/pipeline.rs
+      - crates/lattice-graph/src/manifest_resolver.rs
+      - crates/lattice-graph/src/semantic.rs
+      - crates/lattice-report/src/exporters/html.rs
+      - crates/lattice-mcp/src/lib.rs
+      - crates/lattice-mcp/src/http.rs
+      - crates/lattice-app/src/lib.rs
+      - crates/lattice-app/src/federation.rs
+      - crates/lattice-app/src/watch_adaptive.rs
+      - crates/lattice-app/src/scip_runner.rs
+      - crates/lattice-app/src/pr_impact.rs
+      - crates/lattice-app/src/mcp_modules.rs
+      - crates/lattice-cli/src/main.rs
+      - .github/workflows/ci.yml
+      - .context/index.md
+      - .context/system/platform-overview.md
+      - .context/system/verification.md
+      - .context/graph/knowledge_graph.yaml
+      - .context/contracts/registry.yaml
+      - .context/kanban/board.yaml
+    acceptance_criteria:
+      - "`ManifestCorpusExtractor` (`corpus-manifests`, zero new deps) + `ManifestRefResolver` link `Cargo.toml`, `pubspec.yaml`, `go.mod`, and `.proto` dependencies and cross-repo imports via `GraphIndex::package_targets` without SCIP"
+      - "`GitHistoryCorpusExtractor` (`corpus-git`, zero new deps) enriches file nodes with churn/recency metadata and Jaccard co-change edges, `ChurnHotspotsPass` scores `(commits * ln(2 + degree))`, and `SemanticIndex` + `lattice search` / MCP `lattice_search` deliver deterministic BM25 search"
+      - "`scip_runner` (`lattice scip`, MCP `lattice_scip`) discovers language indexers across 5 ecosystems and merges generated `.scip` files into `.lattice/index.scip`"
+      - "`AdaptiveDirTreeBackend` (`lattice watch --adaptive`) caches directory mtimes to skip unchanged tree walks with exponential backoff, and `graph.html` adds community LOD overview/drilldown, pan/zoom, repo filtering, and viewport frustum culling"
+      - "`McpHttpServer` serves JSON-RPC 2.0 + SSE over pure `std::net` (`lattice mcp --http`, optional Bearer auth) with 19 MCP tools across 9 modules, and `pr_impact` (`lattice pr-impact`, MCP `lattice_pr_impact`) computes diff risk & GFM review reports"
+    verification:
+      - working_directory: "."
+        command: "cargo fmt --all -- --check && RUSTFLAGS=\"-D warnings\" cargo test --workspace --locked"
+        result: "pass (92 passed, 0 failed across all 7 crates: app 22, core 6, extract 29, graph 18, mcp 7, report 10)"
+      - working_directory: "."
+        command: "RUSTFLAGS=\"-D warnings\" cargo test -p lattice-extract --locked --no-default-features --features <feature>"
+        result: "pass (lang-rust: 7, docs-md: 7, corpus-scip: 13, corpus-manifests: 12, corpus-git: 10)"
+      - working_directory: "."
+        command: "./bin/lattice build . --out .lattice --html --format json,markdown,html,obsidian,graphml,cypher,mermaid && ./bin/lattice verify-context --root ."
+        result: "pass (76 files -> 1035 nodes, 3053 edges, 97 communities; 50 manifest + 47 git_co_change links; 3 YAML + 13 MD passed)"
+      - working_directory: "."
+        command: "./bin/lattice federate ../monorepo --out /tmp/lattice-mono-lat004 --preset federated --html"
+        result: "pass (13 repos -> 31638 nodes, 53847 edges, 3093 cross-repo edges, community_graph + repos embedded in graph.html)"
+    blockers: []
+    next_action: "Open PR jlambright/feature/lat-004-platform-capabilities -> integration and confirm Lattice CI is green."
