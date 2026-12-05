@@ -11,6 +11,8 @@ pub struct TsExtractCtx<'a> {
     language: String,
     rel_path: String,
     source: &'a [u8],
+    depth: usize,
+    depth_exceeded: bool,
     pub nodes: Vec<Node>,
     pub edges: Vec<Edge>,
     pub pending_refs: Vec<PendingRef>,
@@ -92,10 +94,19 @@ impl<'a> TsExtractCtx<'a> {
         scope: Option<&str>,
         visit: fn(&mut TsExtractCtx<'_>, TsNode<'_>, &str, Option<&str>),
     ) {
+        if self.depth_exceeded || self.depth >= crate::ast::MAX_AST_DEPTH {
+            self.depth_exceeded = true;
+            return;
+        }
+        self.depth += 1;
         let mut cursor = node.walk();
         for child in node.children(&mut cursor) {
+            if self.depth_exceeded {
+                break;
+            }
             visit(self, child, owner_id, scope);
         }
+        self.depth = self.depth.saturating_sub(1);
     }
 }
 
@@ -131,6 +142,8 @@ pub fn run_ts_extractor(
         language: language_name.to_string(),
         rel_path: norm.clone(),
         source: source.as_bytes(),
+        depth: 0,
+        depth_exceeded: false,
         nodes: vec![Node {
             id: file_id.clone(),
             label: file_label,
@@ -148,6 +161,14 @@ pub fn run_ts_extractor(
     };
 
     visit(&mut ctx, tree.root_node(), &file_id, None);
+
+    if ctx.depth_exceeded {
+        return Err(anyhow!(
+            "AST depth limit ({}) exceeded in {}",
+            crate::ast::MAX_AST_DEPTH,
+            input.rel_path
+        ));
+    }
 
     Ok(FileExtraction {
         source_file: norm,
