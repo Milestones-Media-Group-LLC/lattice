@@ -39,7 +39,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          persist-credentials: false
       - id: resolve
         env:
           RC_INPUT: ${{ inputs.rc_tag }}
@@ -74,18 +73,23 @@ jobs:
           }
 
           certified="false"
-          if has_hardening_success main "$sha"; then
-            certified="true"
-          elif has_hardening_success integration "$sha"; then
-            certified="true"
-          else
-            p2="$(git rev-parse "${sha}^2" 2>/dev/null || true)"
-            if [[ -n "$p2" ]] && [[ "$(git rev-parse "${sha}^{tree}")" == "$(git rev-parse "${p2}^{tree}")" ]]; then
-              if has_hardening_success integration "$p2"; then
-                certified="true"
-              fi
+          p2="$(git rev-parse "${sha}^2" 2>/dev/null || true)"
+          for attempt in 1 2 3 4 5 6; do
+            if has_hardening_success main "$sha"; then
+              certified="true"
+              break
+            elif has_hardening_success integration "$sha"; then
+              certified="true"
+              break
+            elif [[ -n "$p2" ]] && [[ "$(git rev-parse "${sha}^{tree}")" == "$(git rev-parse "${p2}^{tree}")" ]] && has_hardening_success integration "$p2"; then
+              certified="true"
+              break
             fi
-          fi
+            if [[ "$attempt" -lt 6 ]]; then
+              echo "Waiting for Lattice Production Hardening completion (attempt ${attempt}/6)..." >&2
+              sleep 5
+            fi
+          done
 
           if [[ "$certified" != "true" ]]; then
             echo "error: commit $sha (nor an identical-tree integration parent) has a successful push hardening run" >&2
@@ -258,6 +262,7 @@ jobs:
           VERSION: ${{ needs.resolve.outputs.version }}
           RELEASE_TAG: ${{ needs.resolve.outputs.release_tag }}
           PROMOTE: ${{ inputs.promote }}
+          KEEP_RC_RELEASES: "4"
         run: |
           set -euo pipefail
           required_archives=(
@@ -309,15 +314,26 @@ jobs:
 
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             echo "Release $RELEASE_TAG already exists; refusing to overwrite published assets."
-            exit 0
+          else
+            gh release create "$RELEASE_TAG" \
+              --verify-tag \
+              --title "Lattice $RELEASE_TAG" \
+              --generate-notes \
+              "${args[@]}" \
+              dist/*
           fi
 
-          gh release create "$RELEASE_TAG" \
-            --verify-tag \
-            --title "Lattice $RELEASE_TAG" \
-            --generate-notes \
-            "${args[@]}" \
-            dist/*
+          stale_rcs="$(
+            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+              | python3 scripts/release_version.py prune-rc-candidates --keep "$KEEP_RC_RELEASES" --protect "$RELEASE_TAG"
+          )"
+          if [[ -n "$stale_rcs" ]]; then
+            while IFS= read -r old_tag; do
+              [[ -n "$old_tag" ]] || continue
+              echo "Pruning old RC release & tag: $old_tag"
+              gh release delete "$old_tag" --yes --cleanup-tag
+            done <<<"$stale_rcs"
+          fi
 
           release_kind="Microrelease Candidate (Prerelease)"
           if [[ "$PROMOTE" == "true" ]]; then
@@ -329,5 +345,6 @@ jobs:
             echo ""
             echo "- **Source RC:** \`$RC_TAG\` (\`$SHA\`)"
             echo "- **Type:** $release_kind"
+            echo "- **RC Retention:** Latest \`$KEEP_RC_RELEASES\` RC builds retained automatically"
             echo "- **Assets:** 5 platform binaries (\`linux x86_64/aarch64\`, \`macOS arm64/x86_64\`, \`Windows x86_64\`), \`SHA256SUMS.txt\`, \`lattice.rb\`, \`install.sh\`"
           } >> "$GITHUB_STEP_SUMMARY"
