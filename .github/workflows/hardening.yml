@@ -107,7 +107,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for feat in lang-rust docs-md corpus-scip corpus-manifests corpus-git; do
+          for feat in lang-rust docs-md corpus-scip corpus-manifests corpus-git ast-core plugin-subprocess lang-rust,lang-python,lang-js-ts,docs-md; do
             cargo test -p lattice-extract --locked --no-default-features --features "$feat"
           done
       - name: Build release binary and run dogfood + CLI smoke checks

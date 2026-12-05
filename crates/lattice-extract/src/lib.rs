@@ -1,4 +1,11 @@
+#![forbid(unsafe_code)]
+
+#[cfg(feature = "ast-core")]
+pub mod ast;
 pub mod extractors;
+
+#[cfg(feature = "ast-core")]
+pub use ast::tree_sitter;
 
 #[cfg(feature = "corpus-git")]
 pub use extractors::git::{GitHistoryConfig, GitHistoryCorpusExtractor};
@@ -931,7 +938,7 @@ mod tests {
         assert_eq!(corpus.diagnostics[0].service_id, "corpus.fail");
     }
 
-    #[cfg(unix)]
+    #[cfg(all(unix, feature = "plugin-subprocess"))]
     #[test]
     fn subprocess_extractor_roundtrip_and_provenance_check() {
         use crate::extractors::subprocess::SubprocessExtractor;
