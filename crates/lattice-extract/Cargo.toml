@@ -16,6 +16,8 @@ docs-md = []
 docs-yaml = ["dep:serde_yaml"]
 docs-json = []
 corpus-scip = []
+corpus-manifests = []
+corpus-git = []
 default = [
     "lang-rust",
     "lang-dart",
@@ -27,6 +29,8 @@ default = [
     "docs-yaml",
     "docs-json",
     "corpus-scip",
+    "corpus-manifests",
+    "corpus-git",
 ]
 
 [dependencies]

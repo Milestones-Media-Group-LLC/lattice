@@ -1,18 +1,22 @@
 pub mod clustering;
 pub mod diff;
 pub mod index;
+pub mod manifest_resolver;
 pub mod passes;
 pub mod pipeline;
 pub mod query;
 pub mod resolvers;
+pub mod semantic;
 
 pub use clustering::*;
 pub use diff::*;
 pub use index::*;
+pub use manifest_resolver::*;
 pub use passes::*;
 pub use pipeline::*;
 pub use query::*;
 pub use resolvers::*;
+pub use semantic::*;
 
 use lattice_core::{FileExtraction, GraphSnapshot};
 
