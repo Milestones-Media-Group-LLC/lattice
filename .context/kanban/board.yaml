@@ -297,3 +297,30 @@ tasks:
         result: "pass (3/3 release_version tests, 16/16 SemVer workspace checks, Homebrew formula updater + Ruby syntax, and shell checks pass)"
     blockers: []
     next_action: "Open PR jlambright/ci/true-cicd-microreleases-binaries -> integration, verify Lattice CI is green, and promote integration -> main after merge."
+
+  - id: LAT-007
+    title: Automated integration -> main Auto-Promote Framework via Ephemeral Promotion Branches
+    status: DONE
+    owner: primary_agent
+    depends_on:
+      - LAT-006
+    scope:
+      - .github/workflows/hardening.yml
+      - .github/workflows/release.yml
+      - .github/workflows/rc-autotag.yml
+      - .github/rulesets/main.json
+      - .context/orchestration/workflow.md
+      - .context/system/verification.md
+      - .context/kanban/board.yaml
+      - docs/monorepos-and-ci.md
+      - CONTRIBUTING.md
+    acceptance_criteria:
+      - "`hardening.yml` runs on pushes to both `integration` and `main`, with `gate` (`Production Hardening Certified`) pushing disposable `ci-bot/promote/integration-<short_sha>` branches, recording all 7 certified checks matching `.github/rulesets/main.json`, merge-committing to `main` (with GraphQL auto-merge fallback), cleaning up the ephemeral branch, tagging `vX.Y.Z-rc.N`, and dispatching `release.yml`"
+      - "`release.yml` accepts hardening certification on direct `main` push, `integration` fast-forward, or tree-equivalent merge commit from a hardened `integration` parent"
+      - "`rc-autotag.yml` avoids duplicate `release.yml` dispatches when an RC tag already points to the hardened commit"
+    verification:
+      - working_directory: "."
+        command: "ruby -ryaml workflow YAML syntax check + security audit + hardening/main.json check-name parity + scripts/release_version.py + verify-context + link audit"
+        result: "pass (5/5 workflow YAMLs valid; 0 unsafe run interpolations; 7/7 hardening/main.json check names match; 220/220 links across 19 MD files; release_version 3/3 + verify; 3 YAML + 14 MD context check pass)"
+    blockers: []
+    next_action: "Open PR jlambright/ci/auto-promote-integration-to-main -> integration and verify Lattice CI passes."
