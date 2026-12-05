@@ -1,0 +1,1077 @@
+use crate::index::GraphIndex;
+use lattice_core::{
+    normalize_rel, Confidence, EdgeKind, NodeKind, PendingRef, ServiceDescriptor, ServiceKind,
+    GRAPH_SCHEMA_VERSION,
+};
+
+/// Result of resolving a [`PendingRef`] to a target node ID with provenance confidence.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ResolvedRef {
+    pub target_id: String,
+    pub confidence: Confidence,
+    pub score: f32,
+    pub resolver: &'static str,
+}
+
+/// Pluggable reference-resolution microservice contract.
+pub trait RefResolver: Send + Sync {
+    fn descriptor(&self) -> ServiceDescriptor;
+    fn resolve(&self, pref: &PendingRef, idx: &GraphIndex) -> Option<ResolvedRef>;
+}
+
+impl<T: RefResolver + ?Sized> RefResolver for Box<T> {
+    fn descriptor(&self) -> ServiceDescriptor {
+        (**self).descriptor()
+    }
+
+    fn resolve(&self, pref: &PendingRef, idx: &GraphIndex) -> Option<ResolvedRef> {
+        (**self).resolve(pref, idx)
+    }
+}
+
+/// Resolves exact SCIP symbol strings via `Node.meta["scip_symbol"]`.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct ScipRefResolver;
+
+impl RefResolver for ScipRefResolver {
+    fn descriptor(&self) -> ServiceDescriptor {
+        ServiceDescriptor {
+            id: "graph.resolver.scip".to_string(),
+            kind: ServiceKind::Resolver,
+            version: env!("CARGO_PKG_VERSION").to_string(),
+            contract_req: format!("^{GRAPH_SCHEMA_VERSION}"),
+            priority: 10,
+            capabilities: vec!["scip".to_string()],
+        }
+    }
+
+    fn resolve(&self, pref: &PendingRef, idx: &GraphIndex) -> Option<ResolvedRef> {
+        let target_id = idx.scip_target(&pref.target_name)?;
+        if target_id == pref.from_id {
+            return None;
+        }
+        Some(ResolvedRef {
+            target_id: target_id.to_string(),
+            confidence: Confidence::Extracted,
+            score: 1.0,
+            resolver: "scip",
+        })
+    }
+}
+
+/// Language-aware import path resolver for Dart, Rust, JS/TS, Python, Go, and Proto.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct LangAwareResolver;
+
+impl RefResolver for LangAwareResolver {
+    fn descriptor(&self) -> ServiceDescriptor {
+        ServiceDescriptor {
+            id: "graph.resolver.lang_aware".to_string(),
+            kind: ServiceKind::Resolver,
+            version: env!("CARGO_PKG_VERSION").to_string(),
+            contract_req: format!("^{GRAPH_SCHEMA_VERSION}"),
+            priority: 20,
+            capabilities: vec![
+                "dart".to_string(),
+                "rust".to_string(),
+                "javascript".to_string(),
+                "typescript".to_string(),
+                "python".to_string(),
+                "go".to_string(),
+                "proto".to_string(),
+            ],
+        }
+    }
+
+    fn resolve(&self, pref: &PendingRef, idx: &GraphIndex) -> Option<ResolvedRef> {
+        if !matches!(pref.relation, EdgeKind::Imports) {
+            return None;
+        }
+        let lang = idx.node(&pref.from_id)?.language.to_ascii_lowercase();
+        let resolved = match lang.as_str() {
+            "dart" => resolve_dart(pref, idx),
+            "rust" => resolve_rust(pref, idx),
+            "javascript" | "typescript" | "tsx" | "jsx" => resolve_js_ts(pref, idx),
+            "python" => resolve_python(pref, idx),
+            "go" => resolve_go(pref, idx),
+            "proto" => resolve_proto(pref, idx),
+            _ => None,
+        }?;
+
+        if resolved.target_id == pref.from_id {
+            return None;
+        }
+        Some(resolved)
+    }
+}
+
+fn clean_import_target(raw: &str) -> &str {
+    let s = raw.trim();
+    let s = s
+        .strip_prefix("import ")
+        .or_else(|| s.strip_prefix("export "))
+        .or_else(|| s.strip_prefix("part "))
+        .unwrap_or(s)
+        .trim();
+    let s = s.trim_end_matches(';').trim();
+    s.trim_matches(|c| c == '\'' || c == '"')
+}
+
+fn resolve_relative_path(source_file: &str, rel_target: &str) -> String {
+    let norm_src = normalize_rel(source_file);
+    let mut parts: Vec<&str> = match norm_src.rsplit_once('/') {
+        Some((dir, _)) if !dir.is_empty() => dir.split('/').collect(),
+        _ => Vec::new(),
+    };
+    let norm_target = normalize_rel(rel_target);
+    for seg in norm_target.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            other => parts.push(other),
+        }
+    }
+    parts.join("/")
+}
+
+fn unique_suffix_match(idx: &GraphIndex, suffix: &str) -> Option<String> {
+    let norm = normalize_rel(suffix);
+    if norm.is_empty() {
+        return None;
+    }
+    let slash_suffix = format!("/{norm}");
+    let mut matches: Vec<&str> = idx
+        .file_id_by_path
+        .iter()
+        .filter(|(p, _)| *p == &norm || p.ends_with(&slash_suffix))
+        .map(|(_, id)| id.as_str())
+        .collect();
+    matches.sort_unstable();
+    matches.dedup();
+    if matches.len() == 1 {
+        Some(matches[0].to_string())
+    } else {
+        None
+    }
+}
+
+fn resolve_exact_or_suffix(
+    idx: &GraphIndex,
+    cand: &str,
+    exact_score: f32,
+    suffix_score: f32,
+) -> Option<ResolvedRef> {
+    if let Some(id) = idx.file_id(cand) {
+        return Some(ResolvedRef {
+            target_id: id.to_string(),
+            confidence: Confidence::Extracted,
+            score: exact_score,
+            resolver: "lang_aware",
+        });
+    }
+    if let Some(id) = unique_suffix_match(idx, cand) {
+        return Some(ResolvedRef {
+            target_id: id,
+            confidence: Confidence::Inferred,
+            score: suffix_score,
+            resolver: "lang_aware",
+        });
+    }
+    None
+}
+
+fn resolve_dart(pref: &PendingRef, idx: &GraphIndex) -> Option<ResolvedRef> {
+    let target = clean_import_target(&pref.target_name);
+    if target.is_empty() || target.starts_with("dart:") {
+        return None;
+    }
+
+    if let Some(rest) = target.strip_prefix("package:") {
+        let (pkg, rel) = rest.split_once('/')?;
+        let pkg_lib = format!("{pkg}/lib/{rel}");
+        if let Some(id) = idx.file_id(&pkg_lib) {
+            return Some(ResolvedRef {
+                target_id: id.to_string(),
+                confidence: Confidence::Extracted,
+                score: 0.96,
+                resolver: "lang_aware",
+            });
+        }
+        if let Some(id) = unique_suffix_match(idx, &pkg_lib) {
+            return Some(ResolvedRef {
+                target_id: id,
+                confidence: Confidence::Extracted,
+                score: 0.96,
+                resolver: "lang_aware",
+            });
+        }
+        let lib_rel = format!("lib/{rel}");
+        if let Some(id) = idx.file_id(&lib_rel) {
+            return Some(ResolvedRef {
+                target_id: id.to_string(),
+                confidence: Confidence::Extracted,
+                score: 0.96,
+                resolver: "lang_aware",
+            });
+        }
+        if let Some(id) = unique_suffix_match(idx, &lib_rel) {
+            return Some(ResolvedRef {
+                target_id: id,
+                confidence: Confidence::Inferred,
+                score: 0.85,
+                resolver: "lang_aware",
+            });
+        }
+        if let Some(id) = unique_suffix_match(idx, rel) {
+            return Some(ResolvedRef {
+                target_id: id,
+                confidence: Confidence::Inferred,
+                score: 0.85,
+                resolver: "lang_aware",
+            });
+        }
+        return None;
+    }
+
+    let resolved = resolve_relative_path(&pref.source_file, target);
+    resolve_exact_or_suffix(idx, &resolved, 0.96, 0.85)
+}
+
+fn resolve_rust_module_candidates(
+    idx: &GraphIndex,
+    prefix: Option<&str>,
+    segs: &[&str],
+) -> Option<ResolvedRef> {
+    if segs.is_empty() {
+        return None;
+    }
+    let rel = segs.join("/");
+    let file_cand = format!("{rel}.rs");
+    let mod_cand = format!("{rel}/mod.rs");
+
+    if let Some(base) = prefix {
+        let full_file = if base.is_empty() {
+            file_cand.clone()
+        } else {
+            format!("{base}/{file_cand}")
+        };
+        if let Some(id) = idx.file_id(&full_file) {
+            return Some(ResolvedRef {
+                target_id: id.to_string(),
+                confidence: Confidence::Extracted,
+                score: 0.96,
+                resolver: "lang_aware",
+            });
+        }
+        let full_mod = if base.is_empty() {
+            mod_cand.clone()
+        } else {
+            format!("{base}/{mod_cand}")
+        };
+        if let Some(id) = idx.file_id(&full_mod) {
+            return Some(ResolvedRef {
+                target_id: id.to_string(),
+                confidence: Confidence::Extracted,
+                score: 0.96,
+                resolver: "lang_aware",
+            });
+        }
+    }
+
+    if let Some(id) = unique_suffix_match(idx, &file_cand) {
+        return Some(ResolvedRef {
+            target_id: id,
+            confidence: Confidence::Inferred,
+            score: 0.85,
+            resolver: "lang_aware",
+        });
+    }
+    if let Some(id) = unique_suffix_match(idx, &mod_cand) {
+        return Some(ResolvedRef {
+            target_id: id,
+            confidence: Confidence::Inferred,
+            score: 0.85,
+            resolver: "lang_aware",
+        });
+    }
+    None
+}
+
+fn resolve_rust(pref: &PendingRef, idx: &GraphIndex) -> Option<ResolvedRef> {
+    let raw = pref
+        .target_name
+        .trim()
+        .trim_end_matches(';')
+        .trim_end_matches("::*")
+        .trim();
+    if raw.is_empty() {
+        return None;
+    }
+
+    if let Some(rest) = raw.strip_prefix("crate::") {
+        let norm_src = normalize_rel(&pref.source_file);
+        let crate_src = if let Some(pos) = norm_src.find("/src/") {
+            Some(&norm_src[..pos + "/src".len()])
+        } else if norm_src.starts_with("src/") {
+            Some("src")
+        } else {
+            None
+        };
+        let segs: Vec<&str> = rest.split("::").filter(|s| !s.is_empty()).collect();
+        if let Some(hit) = resolve_rust_module_candidates(idx, crate_src, &segs) {
+            return Some(hit);
+        }
+        if segs.len() > 1 {
+            if let Some(mut hit) =
+                resolve_rust_module_candidates(idx, crate_src, &segs[..segs.len() - 1])
+            {
+                hit.confidence = Confidence::Inferred;
+                hit.score = 0.85;
+                return Some(hit);
+            }
+        }
+        return None;
+    }
+
+    if raw.starts_with("super::") || raw.starts_with("self::") {
+        let norm_src = normalize_rel(&pref.source_file);
+        let (parent_dir, file_name) = norm_src.rsplit_once('/').unwrap_or(("", &norm_src));
+        let mut dir_parts: Vec<&str> = if parent_dir.is_empty() {
+            Vec::new()
+        } else {
+            parent_dir.split('/').collect()
+        };
+        let is_dir_mod = matches!(file_name, "mod.rs" | "lib.rs" | "main.rs");
+        let mut used_file_step = !is_dir_mod;
+
+        let segs: Vec<&str> = raw.split("::").filter(|s| !s.is_empty()).collect();
+        let mut idx_seg = 0usize;
+        if segs.first() == Some(&"self") {
+            if !is_dir_mod {
+                dir_parts.push(file_name.trim_end_matches(".rs"));
+                used_file_step = false;
+            }
+            idx_seg += 1;
+        }
+        while idx_seg < segs.len() && segs[idx_seg] == "super" {
+            if used_file_step {
+                used_file_step = false;
+            } else if dir_parts.pop().is_none() {
+                return None;
+            }
+            idx_seg += 1;
+        }
+
+        let rem = &segs[idx_seg..];
+        let base = dir_parts.join("/");
+        if rem.is_empty() {
+            let mod_path = if base.is_empty() {
+                "mod.rs".to_string()
+            } else {
+                format!("{base}/mod.rs")
+            };
+            return resolve_exact_or_suffix(idx, &mod_path, 0.96, 0.85);
+        }
+        if let Some(hit) = resolve_rust_module_candidates(idx, Some(&base), rem) {
+            return Some(hit);
+        }
+        if rem.len() > 1 {
+            if let Some(mut hit) =
+                resolve_rust_module_candidates(idx, Some(&base), &rem[..rem.len() - 1])
+            {
+                hit.confidence = Confidence::Inferred;
+                hit.score = 0.85;
+                return Some(hit);
+            }
+        }
+    }
+
+    None
+}
+
+fn resolve_js_ts(pref: &PendingRef, idx: &GraphIndex) -> Option<ResolvedRef> {
+    let target = clean_import_target(&pref.target_name);
+    if !(target.starts_with("./") || target.starts_with("../")) {
+        return None;
+    }
+    let resolved = resolve_relative_path(&pref.source_file, target);
+    let candidates = [
+        resolved.clone(),
+        format!("{resolved}.ts"),
+        format!("{resolved}.tsx"),
+        format!("{resolved}.js"),
+        format!("{resolved}.jsx"),
+        format!("{resolved}/index.ts"),
+        format!("{resolved}/index.tsx"),
+        format!("{resolved}/index.js"),
+        format!("{resolved}/index.jsx"),
+    ];
+    for cand in &candidates {
+        if let Some(id) = idx.file_id(cand) {
+            return Some(ResolvedRef {
+                target_id: id.to_string(),
+                confidence: Confidence::Extracted,
+                score: 0.96,
+                resolver: "lang_aware",
+            });
+        }
+    }
+    for cand in &candidates {
+        if let Some(id) = unique_suffix_match(idx, cand) {
+            return Some(ResolvedRef {
+                target_id: id,
+                confidence: Confidence::Inferred,
+                score: 0.85,
+                resolver: "lang_aware",
+            });
+        }
+    }
+    None
+}
+
+fn resolve_python(pref: &PendingRef, idx: &GraphIndex) -> Option<ResolvedRef> {
+    let target = clean_import_target(&pref.target_name);
+    if target.is_empty() {
+        return None;
+    }
+
+    if target.starts_with('.') {
+        let dots = target.bytes().take_while(|&b| b == b'.').count();
+        let rest = &target[dots..];
+        let norm_src = normalize_rel(&pref.source_file);
+        let mut dir_parts: Vec<&str> = match norm_src.rsplit_once('/') {
+            Some((dir, _)) if !dir.is_empty() => dir.split('/').collect(),
+            _ => Vec::new(),
+        };
+        for _ in 1..dots {
+            dir_parts.pop();
+        }
+        let mod_rel = rest.replace('.', "/");
+        let base = dir_parts.join("/");
+        let joined = match (base.is_empty(), mod_rel.is_empty()) {
+            (true, true) => "__init__.py".to_string(),
+            (false, true) => format!("{base}/__init__.py"),
+            (true, false) => mod_rel,
+            (false, false) => format!("{base}/{mod_rel}"),
+        };
+        let cands = if joined.ends_with(".py") {
+            vec![joined]
+        } else {
+            vec![format!("{joined}.py"), format!("{joined}/__init__.py")]
+        };
+        for cand in &cands {
+            if let Some(hit) = resolve_exact_or_suffix(idx, cand, 0.96, 0.85) {
+                return Some(hit);
+            }
+        }
+        return None;
+    }
+
+    if target.contains('.') || target.contains('/') {
+        let mod_path = target.replace('.', "/");
+        for cand in [format!("{mod_path}.py"), format!("{mod_path}/__init__.py")] {
+            if let Some(hit) = resolve_exact_or_suffix(idx, &cand, 0.96, 0.85) {
+                return Some(hit);
+            }
+        }
+        if let Some((parent, _)) = mod_path.rsplit_once('/') {
+            for cand in [format!("{parent}.py"), format!("{parent}/__init__.py")] {
+                if let Some(id) = unique_suffix_match(idx, &cand) {
+                    return Some(ResolvedRef {
+                        target_id: id,
+                        confidence: Confidence::Inferred,
+                        score: 0.85,
+                        resolver: "lang_aware",
+                    });
+                }
+            }
+        }
+    }
+
+    None
+}
+
+fn resolve_go(pref: &PendingRef, idx: &GraphIndex) -> Option<ResolvedRef> {
+    let target = clean_import_target(&pref.target_name);
+    if target.is_empty() {
+        return None;
+    }
+    if target.starts_with("./") || target.starts_with("../") {
+        let resolved = resolve_relative_path(&pref.source_file, target);
+        for cand in [resolved.clone(), format!("{resolved}.go")] {
+            if let Some(hit) = resolve_exact_or_suffix(idx, &cand, 0.96, 0.85) {
+                return Some(hit);
+            }
+        }
+        return None;
+    }
+
+    if let Some(id) = unique_suffix_match(idx, &format!("{target}.go")) {
+        return Some(ResolvedRef {
+            target_id: id,
+            confidence: Confidence::Inferred,
+            score: 0.85,
+            resolver: "lang_aware",
+        });
+    }
+
+    let suffix_dir = format!("/{target}");
+    let mut pkg_files: Vec<&str> = idx
+        .file_id_by_path
+        .iter()
+        .filter_map(|(path, id)| {
+            if !path.ends_with(".go") || path.ends_with("_test.go") {
+                return None;
+            }
+            let dir = path.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
+            if dir == target || dir.ends_with(&suffix_dir) {
+                Some(id.as_str())
+            } else {
+                None
+            }
+        })
+        .collect();
+    pkg_files.sort_unstable();
+    pkg_files.dedup();
+    if pkg_files.len() == 1 {
+        return Some(ResolvedRef {
+            target_id: pkg_files[0].to_string(),
+            confidence: Confidence::Inferred,
+            score: 0.85,
+            resolver: "lang_aware",
+        });
+    }
+    None
+}
+
+fn resolve_proto(pref: &PendingRef, idx: &GraphIndex) -> Option<ResolvedRef> {
+    let target = clean_import_target(&pref.target_name);
+    if target.is_empty() {
+        return None;
+    }
+    let resolved = if target.starts_with("./") || target.starts_with("../") {
+        resolve_relative_path(&pref.source_file, target)
+    } else {
+        normalize_rel(target)
+    };
+    resolve_exact_or_suffix(idx, &resolved, 0.96, 0.85)
+}
+
+/// Resolves cross-repository references when `Node.meta["repo"]` or `repo:path`/`repo/path`
+/// federated prefixes exist.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct FederatedRepoResolver;
+
+impl RefResolver for FederatedRepoResolver {
+    fn descriptor(&self) -> ServiceDescriptor {
+        ServiceDescriptor {
+            id: "graph.resolver.federated".to_string(),
+            kind: ServiceKind::Resolver,
+            version: env!("CARGO_PKG_VERSION").to_string(),
+            contract_req: format!("^{GRAPH_SCHEMA_VERSION}"),
+            priority: 30,
+            capabilities: vec!["federated".to_string(), "cross_repo".to_string()],
+        }
+    }
+
+    fn resolve(&self, pref: &PendingRef, idx: &GraphIndex) -> Option<ResolvedRef> {
+        let target = pref.target_name.trim();
+        if target.is_empty() {
+            return None;
+        }
+
+        // 1. Explicit `repo:path` or `repo::Symbol` federated prefix
+        if let Some((repo, rest)) = target.split_once(':') {
+            let rest = rest.trim_start_matches(':');
+            if !repo.is_empty() && !rest.is_empty() && !repo.contains('/') {
+                let mut file_hits: Vec<&str> = idx
+                    .nodes()
+                    .iter()
+                    .filter(|n| {
+                        matches!(n.kind, NodeKind::File | NodeKind::Document)
+                            && n.meta.get("repo").and_then(|v| v.as_str()) == Some(repo)
+                            && (n.source_file == rest
+                                || n.source_file.ends_with(&format!("/{rest}")))
+                    })
+                    .map(|n| n.id.as_str())
+                    .collect();
+                file_hits.sort_unstable();
+                file_hits.dedup();
+                if file_hits.len() == 1 && file_hits[0] != pref.from_id {
+                    return Some(ResolvedRef {
+                        target_id: file_hits[0].to_string(),
+                        confidence: Confidence::Extracted,
+                        score: 0.95,
+                        resolver: "federated",
+                    });
+                }
+
+                if let Some(cands) = idx.symbol_ids_by_label(rest) {
+                    let sym_hits: Vec<&str> = cands
+                        .iter()
+                        .filter_map(|(id, _)| {
+                            let n = idx.node(id)?;
+                            if n.meta.get("repo").and_then(|v| v.as_str()) == Some(repo) {
+                                Some(id.as_str())
+                            } else {
+                                None
+                            }
+                        })
+                        .collect();
+                    if sym_hits.len() == 1 && sym_hits[0] != pref.from_id {
+                        return Some(ResolvedRef {
+                            target_id: sym_hits[0].to_string(),
+                            confidence: Confidence::Inferred,
+                            score: 0.85,
+                            resolver: "federated",
+                        });
+                    }
+                }
+
+                if let Some(id) = unique_suffix_match(idx, rest) {
+                    if id != pref.from_id {
+                        return Some(ResolvedRef {
+                            target_id: id,
+                            confidence: Confidence::Inferred,
+                            score: 0.82,
+                            resolver: "federated",
+                        });
+                    }
+                }
+            }
+        }
+
+        // 2. When `repo` metadata exists across nodes, resolve `repo/path` or unique cross-repo suffixes.
+        if !idx.has_repo_meta {
+            return None;
+        }
+
+        if let Some((repo, rest)) = target.split_once('/') {
+            let mut repo_file_hits: Vec<&str> = idx
+                .nodes()
+                .iter()
+                .filter(|n| {
+                    matches!(n.kind, NodeKind::File | NodeKind::Document)
+                        && n.meta.get("repo").and_then(|v| v.as_str()) == Some(repo)
+                        && (n.source_file == rest
+                            || n.source_file == target
+                            || n.source_file.ends_with(&format!("/{rest}")))
+                })
+                .map(|n| n.id.as_str())
+                .collect();
+            repo_file_hits.sort_unstable();
+            repo_file_hits.dedup();
+            if repo_file_hits.len() == 1 && repo_file_hits[0] != pref.from_id {
+                return Some(ResolvedRef {
+                    target_id: repo_file_hits[0].to_string(),
+                    confidence: Confidence::Extracted,
+                    score: 0.95,
+                    resolver: "federated",
+                });
+            }
+        }
+
+        if target.contains('/') {
+            if let Some(id) = unique_suffix_match(idx, target) {
+                if id != pref.from_id {
+                    return Some(ResolvedRef {
+                        target_id: id,
+                        confidence: Confidence::Inferred,
+                        score: 0.85,
+                        resolver: "federated",
+                    });
+                }
+            }
+        }
+
+        None
+    }
+}
+
+/// Fallback 4-tier heuristic reference resolver preserving baseline behavior.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct HeuristicResolver;
+
+impl RefResolver for HeuristicResolver {
+    fn descriptor(&self) -> ServiceDescriptor {
+        ServiceDescriptor {
+            id: "graph.resolver.heuristic".to_string(),
+            kind: ServiceKind::Resolver,
+            version: env!("CARGO_PKG_VERSION").to_string(),
+            contract_req: format!("^{GRAPH_SCHEMA_VERSION}"),
+            priority: 100,
+            capabilities: vec!["fallback".to_string()],
+        }
+    }
+
+    fn resolve(&self, pref: &PendingRef, idx: &GraphIndex) -> Option<ResolvedRef> {
+        // 1. Exact repository-relative file path match (highest confidence: EXTRACTED)
+        if let Some(fid) = idx.file_id(&pref.target_name) {
+            if fid != pref.from_id {
+                return Some(ResolvedRef {
+                    target_id: fid.to_string(),
+                    confidence: Confidence::Extracted,
+                    score: 1.0,
+                    resolver: "heuristic",
+                });
+            }
+        }
+
+        // 2. Suffix path match for relative imports like `foo/bar.proto` or `models/user`
+        if pref.target_name.contains('/') {
+            if let Some(fid) = unique_suffix_match(idx, &pref.target_name) {
+                if fid != pref.from_id {
+                    return Some(ResolvedRef {
+                        target_id: fid,
+                        confidence: Confidence::Extracted,
+                        score: 0.95,
+                        resolver: "heuristic",
+                    });
+                }
+            }
+        }
+
+        // 3. Exact symbol label match (deterministic sorted candidates)
+        if let Some(cands) = idx.symbol_ids_by_label(&pref.target_name) {
+            if cands.len() == 1 {
+                let target_id = &cands[0].0;
+                if target_id != &pref.from_id {
+                    let conf = match pref.relation {
+                        EdgeKind::Inherits | EdgeKind::Implements => Confidence::Extracted,
+                        _ => Confidence::Inferred,
+                    };
+                    return Some(ResolvedRef {
+                        target_id: target_id.clone(),
+                        confidence: conf,
+                        score: 0.9,
+                        resolver: "heuristic",
+                    });
+                }
+            }
+            // Prefer same-file symbol when multiple files share a symbol name
+            let same_file: Vec<&String> = cands
+                .iter()
+                .filter(|(id, f)| f == &pref.source_file && id != &pref.from_id)
+                .map(|(id, _)| id)
+                .collect();
+            if same_file.len() == 1 {
+                return Some(ResolvedRef {
+                    target_id: same_file[0].clone(),
+                    confidence: Confidence::Extracted,
+                    score: 0.95,
+                    resolver: "heuristic",
+                });
+            }
+            // Multiple cross-file candidates: pick deterministic first as AMBIGUOUS (low score)
+            if !cands.is_empty() && cands.len() <= 3 {
+                if let Some((first_id, _)) = cands.iter().find(|(id, _)| id != &pref.from_id) {
+                    return Some(ResolvedRef {
+                        target_id: first_id.clone(),
+                        confidence: Confidence::Ambiguous,
+                        score: 0.45,
+                        resolver: "heuristic",
+                    });
+                }
+            }
+        }
+
+        // 4. Module/file stem match for imports (e.g., `use crate::backend` -> `backend.rs`)
+        if matches!(pref.relation, EdgeKind::Imports) {
+            let leaf = pref
+                .target_name
+                .rsplit(|c| c == '/' || c == '.' || c == ':')
+                .find(|s| !s.is_empty())
+                .unwrap_or(&pref.target_name);
+            if let Some(fids) = idx.file_ids_by_stem(leaf) {
+                if fids.len() == 1 && fids[0] != pref.from_id {
+                    return Some(ResolvedRef {
+                        target_id: fids[0].clone(),
+                        confidence: Confidence::Inferred,
+                        score: 0.8,
+                        resolver: "heuristic",
+                    });
+                }
+            }
+        }
+
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lattice_core::{file_node_id, symbol_node_id, FileExtraction, Node};
+    use serde_json::json;
+    use std::collections::BTreeMap;
+
+    fn file_node(path: &str, lang: &str) -> Node {
+        Node {
+            id: file_node_id(path),
+            label: path.rsplit('/').next().unwrap_or(path).to_string(),
+            kind: NodeKind::File,
+            language: lang.to_string(),
+            source_file: path.to_string(),
+            line: 1,
+            end_line: Some(10),
+            community: None,
+            signature: None,
+            meta: BTreeMap::new(),
+        }
+    }
+
+    fn ext(path: &str, lang: &str, nodes: Vec<Node>) -> FileExtraction {
+        FileExtraction {
+            source_file: path.to_string(),
+            language: lang.to_string(),
+            content_hash: "h".to_string(),
+            extractor_id: "test".to_string(),
+            extractor_version: "0.1.0".to_string(),
+            nodes,
+            edges: vec![],
+            pending_refs: vec![],
+        }
+    }
+
+    #[test]
+    fn scip_resolver_matches_exact_meta_symbol() {
+        let mut target_node = Node {
+            id: symbol_node_id("src/b.rs", None, "beta", 1),
+            label: "beta".to_string(),
+            kind: NodeKind::Function,
+            language: "rust".to_string(),
+            source_file: "src/b.rs".to_string(),
+            line: 1,
+            end_line: Some(5),
+            community: None,
+            signature: None,
+            meta: BTreeMap::new(),
+        };
+        target_node.meta.insert(
+            "scip_symbol".to_string(),
+            json!("rust-analyzer cargo pkg 0.1.0 b/beta()."),
+        );
+
+        let idx = GraphIndex::build(&[
+            ext("src/a.rs", "rust", vec![file_node("src/a.rs", "rust")]),
+            ext("src/b.rs", "rust", vec![target_node.clone()]),
+        ]);
+
+        let pref = PendingRef {
+            from_id: file_node_id("src/a.rs"),
+            target_name: "rust-analyzer cargo pkg 0.1.0 b/beta().".to_string(),
+            relation: EdgeKind::Calls,
+            source_file: "src/a.rs".to_string(),
+            line: 3,
+        };
+        let resolved = ScipRefResolver.resolve(&pref, &idx).unwrap();
+        assert_eq!(resolved.target_id, target_node.id);
+        assert_eq!(resolved.confidence, Confidence::Extracted);
+        assert_eq!(resolved.score, 1.0);
+        assert_eq!(resolved.resolver, "scip");
+    }
+
+    #[test]
+    fn lang_aware_resolver_handles_dart_rust_ts_python_go_proto() {
+        let idx = GraphIndex::build(&[
+            ext(
+                "packages/app/lib/main.dart",
+                "dart",
+                vec![file_node("packages/app/lib/main.dart", "dart")],
+            ),
+            ext(
+                "packages/app/lib/src/models/user.dart",
+                "dart",
+                vec![file_node("packages/app/lib/src/models/user.dart", "dart")],
+            ),
+            ext(
+                "crates/core/src/lib.rs",
+                "rust",
+                vec![file_node("crates/core/src/lib.rs", "rust")],
+            ),
+            ext(
+                "crates/core/src/a/b.rs",
+                "rust",
+                vec![file_node("crates/core/src/a/b.rs", "rust")],
+            ),
+            ext(
+                "crates/core/src/a/c.rs",
+                "rust",
+                vec![file_node("crates/core/src/a/c.rs", "rust")],
+            ),
+            ext(
+                "web/src/index.ts",
+                "typescript",
+                vec![file_node("web/src/index.ts", "typescript")],
+            ),
+            ext(
+                "web/src/util/helpers.ts",
+                "typescript",
+                vec![file_node("web/src/util/helpers.ts", "typescript")],
+            ),
+            ext(
+                "py/pkg/app.py",
+                "python",
+                vec![file_node("py/pkg/app.py", "python")],
+            ),
+            ext(
+                "py/pkg/db/conn.py",
+                "python",
+                vec![file_node("py/pkg/db/conn.py", "python")],
+            ),
+            ext(
+                "proto/v1/user.proto",
+                "proto",
+                vec![file_node("proto/v1/user.proto", "proto")],
+            ),
+            ext(
+                "proto/v1/service.proto",
+                "proto",
+                vec![file_node("proto/v1/service.proto", "proto")],
+            ),
+        ]);
+
+        // Dart relative + package:
+        let dart_rel = LangAwareResolver
+            .resolve(
+                &PendingRef {
+                    from_id: file_node_id("packages/app/lib/main.dart"),
+                    target_name: "src/models/user.dart".into(),
+                    relation: EdgeKind::Imports,
+                    source_file: "packages/app/lib/main.dart".into(),
+                    line: 1,
+                },
+                &idx,
+            )
+            .unwrap();
+        assert_eq!(
+            dart_rel.target_id,
+            file_node_id("packages/app/lib/src/models/user.dart")
+        );
+        assert_eq!(dart_rel.confidence, Confidence::Extracted);
+
+        let dart_pkg = LangAwareResolver
+            .resolve(
+                &PendingRef {
+                    from_id: file_node_id("packages/app/lib/main.dart"),
+                    target_name: "package:app/src/models/user.dart".into(),
+                    relation: EdgeKind::Imports,
+                    source_file: "packages/app/lib/main.dart".into(),
+                    line: 2,
+                },
+                &idx,
+            )
+            .unwrap();
+        assert_eq!(
+            dart_pkg.target_id,
+            file_node_id("packages/app/lib/src/models/user.dart")
+        );
+        assert_eq!(dart_pkg.confidence, Confidence::Extracted);
+
+        // Rust crate:: and super::
+        let rust_crate = LangAwareResolver
+            .resolve(
+                &PendingRef {
+                    from_id: file_node_id("crates/core/src/lib.rs"),
+                    target_name: "crate::a::b".into(),
+                    relation: EdgeKind::Imports,
+                    source_file: "crates/core/src/lib.rs".into(),
+                    line: 1,
+                },
+                &idx,
+            )
+            .unwrap();
+        assert_eq!(rust_crate.target_id, file_node_id("crates/core/src/a/b.rs"));
+        assert_eq!(rust_crate.confidence, Confidence::Extracted);
+
+        let rust_super = LangAwareResolver
+            .resolve(
+                &PendingRef {
+                    from_id: file_node_id("crates/core/src/a/b.rs"),
+                    target_name: "super::c".into(),
+                    relation: EdgeKind::Imports,
+                    source_file: "crates/core/src/a/b.rs".into(),
+                    line: 1,
+                },
+                &idx,
+            )
+            .unwrap();
+        assert_eq!(rust_super.target_id, file_node_id("crates/core/src/a/c.rs"));
+
+        // TS relative
+        let ts_rel = LangAwareResolver
+            .resolve(
+                &PendingRef {
+                    from_id: file_node_id("web/src/index.ts"),
+                    target_name: "./util/helpers".into(),
+                    relation: EdgeKind::Imports,
+                    source_file: "web/src/index.ts".into(),
+                    line: 1,
+                },
+                &idx,
+            )
+            .unwrap();
+        assert_eq!(ts_rel.target_id, file_node_id("web/src/util/helpers.ts"));
+
+        // Python dotted
+        let py_dotted = LangAwareResolver
+            .resolve(
+                &PendingRef {
+                    from_id: file_node_id("py/pkg/app.py"),
+                    target_name: "pkg.db.conn".into(),
+                    relation: EdgeKind::Imports,
+                    source_file: "py/pkg/app.py".into(),
+                    line: 1,
+                },
+                &idx,
+            )
+            .unwrap();
+        assert_eq!(py_dotted.target_id, file_node_id("py/pkg/db/conn.py"));
+
+        // Proto import
+        let proto_imp = LangAwareResolver
+            .resolve(
+                &PendingRef {
+                    from_id: file_node_id("proto/v1/service.proto"),
+                    target_name: "./user.proto".into(),
+                    relation: EdgeKind::Imports,
+                    source_file: "proto/v1/service.proto".into(),
+                    line: 1,
+                },
+                &idx,
+            )
+            .unwrap();
+        assert_eq!(proto_imp.target_id, file_node_id("proto/v1/user.proto"));
+    }
+
+    #[test]
+    fn federated_resolver_matches_repo_metadata() {
+        let mut n_a = file_node("src/lib.rs", "rust");
+        n_a.meta.insert("repo".into(), json!("alpha_repo"));
+        let mut n_b = file_node("src/api.rs", "rust");
+        n_b.meta.insert("repo".into(), json!("beta_repo"));
+        n_b.id = "file:beta_repo/src/api.rs".to_string();
+
+        let idx = GraphIndex::build(&[
+            ext("src/lib.rs", "rust", vec![n_a.clone()]),
+            ext("beta_repo/src/api.rs", "rust", vec![n_b.clone()]),
+        ]);
+
+        let resolved = FederatedRepoResolver
+            .resolve(
+                &PendingRef {
+                    from_id: n_a.id,
+                    target_name: "beta_repo/src/api.rs".into(),
+                    relation: EdgeKind::Imports,
+                    source_file: "src/lib.rs".into(),
+                    line: 2,
+                },
+                &idx,
+            )
+            .unwrap();
+        assert_eq!(resolved.target_id, n_b.id);
+        assert_eq!(resolved.resolver, "federated");
+    }
+}
