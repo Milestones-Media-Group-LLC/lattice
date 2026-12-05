@@ -232,11 +232,30 @@ contracts:
   - id: ci_gate
     authority:
       - .context/system/verification.md
+      - .context/orchestration/workflow.md
       - .github/workflows/ci.yml
+      - .github/workflows/hardening.yml
+      - VERSION
     implementation:
       - .github/workflows/ci.yml
       - .github/workflows/pr-policy.yml
+      - .github/workflows/hardening.yml
+      - .github/workflows/rc-autotag.yml
+      - .github/workflows/release.yml
+      - .github/rulesets/integration.json
+      - .github/rulesets/main.json
+      - VERSION
+      - Cargo.toml
       - Taskfile.yml
+      - scripts/release_version.py
+      - scripts/update_homebrew_formula.py
+      - scripts/install.sh
+      - scripts/configure_github.sh
+      - packaging/homebrew/lattice.rb
+      - crates/lattice-cli/src/main.rs
     consumers: [lattice_extract, lattice_app, lattice_cli]
     verification:
       - .github/workflows/ci.yml
+      - .github/workflows/hardening.yml
+      - scripts/release_version.py
+      - scripts/update_homebrew_formula.py

@@ -14,19 +14,33 @@ Lattice builds a deterministic, local-first knowledge graph of your codebase—i
 
 ## Installation
 
-Clone the repository and choose either global installation or a local release build:
+Install prebuilt release binaries for Linux (`x86_64`, `aarch64`), macOS (`arm64`, `x86_64`), or Windows (`x86_64`), or build directly from source:
 
-### Option A: Install `lattice` onto your `PATH`
+### Option A: Prebuilt release binaries (Linux, macOS, Windows)
+
+Run [`scripts/install.sh`](../scripts/install.sh) (verifies `SHA256SUMS.txt` automatically before extracting):
+
+```bash
+# Latest stable release (pass --prerelease to install the newest RC microrelease)
+curl -fsSL https://raw.githubusercontent.com/Milestones-Media-Group-LLC/lattice/main/scripts/install.sh | bash
+```
+
+You can also:
+- **Pin a release or microrelease tag:** `bash scripts/install.sh --version v0.1.0-rc.1 --dir ~/.local/bin`
+- **Install via Homebrew:** Every published GitHub Release attaches a checksum-populated [`lattice.rb`](../packaging/homebrew/lattice.rb) formula (`brew install ./lattice.rb`).
+- **Download archives manually:** Grab `.tar.gz` (Linux/macOS) or `.zip` (Windows `x86_64-pc-windows-msvc`) archives and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/Milestones-Media-Group-LLC/lattice/releases).
+
+### Option B: Install `lattice` onto your `PATH` from source
 
 ```bash
 git clone https://github.com/Milestones-Media-Group-LLC/lattice.git
 cd lattice
-cargo install --path crates/lattice-cli
+cargo install --locked --path crates/lattice-cli
 ```
 
 After installation, `lattice` is available globally from `~/.cargo/bin/lattice`.
 
-### Option B: Build a standalone release binary
+### Option C: Build a standalone release binary from source
 
 ```bash
 git clone https://github.com/Milestones-Media-Group-LLC/lattice.git
@@ -36,7 +50,7 @@ cargo build --release --locked --bin lattice
 
 Run it directly at `./target/release/lattice` (or run `task build` if `task` is installed, which builds the release binary and copies it to `./bin/lattice`).
 
-> **Note:** Examples below invoke `lattice` directly. If you used Option B without installing to `PATH`, substitute `./target/release/lattice` or `./bin/lattice`.
+> **Note:** Examples below invoke `lattice` directly. If you used Option C without adding the binary to `PATH`, substitute `./target/release/lattice` or `./bin/lattice`.
 
 ---
 

@@ -3,9 +3,12 @@
 All standard workspace gates run from the repository root via [Task](https://taskfile.dev) (`task`):
 
 ```bash
-task check             # Full gate: fmt + test (-D warnings) + verify:context + dogfood
+task check             # Full gate: fmt + version:check + test (-D warnings) + verify:context + dogfood
 task test              # RUSTFLAGS="-D warnings" cargo test --workspace
 task fmt               # cargo fmt --all -- --check
+task version:check     # Verify VERSION, Cargo.toml, and Cargo.lock match
+task version:sync      # Sync VERSION, Cargo.toml, and Cargo.lock to a new X.Y.Z SemVer
+task release:next-rc   # Preview next microrelease candidate tag for HEAD
 task build             # Compile release binary into bin/lattice
 task verify:context    # Validate .context/ YAML files, paths, and Markdown links
 task dogfood           # Build self-graph into .lattice/{graph.json,GRAPH_REPORT.md,graph.html}
@@ -62,6 +65,10 @@ RUSTFLAGS="-D warnings" cargo test -p lattice-extract --no-default-features --fe
 ./bin/lattice federate . --repo lattice=. --no-cache
 ```
 
-## Continuous Integration
+## Continuous Integration & True CI/CD Releases
 
-[`ci.yml`](../../.github/workflows/ci.yml) (`Lattice CI`) runs on every pull request and on pushes to `integration`/`main`: `cargo fmt --all -- --check`, `RUSTFLAGS="-D warnings" cargo test --workspace --locked`, the `lattice-extract` feature matrix (`lang-rust`, `docs-md`, `corpus-scip`, `corpus-manifests`, `corpus-git`), `INV-04` L1 sibling isolation via `cargo tree`, and dogfood (`verify-context` + uploaded `lattice-self-graph` artifact). [`pr-policy.yml`](../../.github/workflows/pr-policy.yml) (`PR Branch Policy`) enforces Modified Git Flow: `integration` accepts only `{user}/{feature|fix|chore|docs|refactor|test|perf|ci|build}/{slug}`; `main` accepts only same-repository `integration`, `{user}/hotfix/{slug}`, or `{user}/promote/{slug}`.
+- [`pr-policy.yml`](../../.github/workflows/pr-policy.yml) (`PR Branch Policy`): Enforces Modified Git Flow (`integration` accepts `{user}/{type}/{slug}` or same-repo bot branches; `main` accepts only same-repo `integration`, `{user}/hotfix/{slug}`, or `{user}/promote/{slug}`).
+- [`ci.yml`](../../.github/workflows/ci.yml) (`Lattice CI`): Tier 1 gate on `integration` PRs/pushes running `cargo fmt`, workspace tests (`-D warnings`), `lattice-extract` 5-feature matrix, `INV-04` crate isolation, release script & SemVer checks (`release_version.py`, `update_homebrew_formula.py`), dogfood build + `verify-context`, and aggregate gate `All Quality Gates Passed`.
+- [`hardening.yml`](../../.github/workflows/hardening.yml) (`Lattice Production Hardening`): Tier 2 gate on `main` promotion PRs/pushes verifying origin, contracts/version invariants, release-mode Linux tests + smoke, macOS test + binary smoke, Windows test + binary smoke, and aggregate gate `Production Hardening Certified`.
+- [`rc-autotag.yml`](../../.github/workflows/rc-autotag.yml) & [`release.yml`](../../.github/workflows/release.yml): Auto-tag hardened `main` commits with `vX.Y.Z-rc.N` (advancing microrelease patch numbers automatically across releases) and build/publish verified 5-platform binaries, `SHA256SUMS.txt`, Homebrew formula `lattice.rb`, and `install.sh` (supporting automatic stable promotion via `LATTICE_AUTO_PROMOTE=true` or manual workflow dispatch `promote=true`).
+- Apply GitHub branch rulesets cleanly once workflows exist on both trunks with `bash scripts/configure_github.sh --apply` (see [workflow.md](../orchestration/workflow.md)).

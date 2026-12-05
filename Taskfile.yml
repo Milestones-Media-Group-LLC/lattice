@@ -54,10 +54,29 @@ tasks:
     cmds:
       - '"{{.LATTICE_BIN}}" mcp --root "{{.LATTICE_ROOT}}" {{.CLI_ARGS}}'
 
+  version:check:
+    desc: Verify VERSION, Cargo.toml, and Cargo.lock are synchronized
+    dir: "{{.LATTICE_ROOT}}"
+    cmds:
+      - python3 scripts/release_version.py verify
+
+  version:sync:
+    desc: Synchronize VERSION, Cargo.toml, and Cargo.lock to a new X.Y.Z SemVer
+    dir: "{{.LATTICE_ROOT}}"
+    cmds:
+      - python3 scripts/release_version.py sync {{.CLI_ARGS}}
+
+  release:next-rc:
+    desc: Print the next RC microrelease tag for the current HEAD
+    dir: "{{.LATTICE_ROOT}}"
+    cmds:
+      - python3 scripts/release_version.py next-rc
+
   check:
-    desc: Run formatting, workspace tests, context validation, and self-graph dogfood check
+    desc: Run formatting, version sync, workspace tests, context validation, and self-graph dogfood check
     cmds:
       - task: fmt
+      - task: version:check
       - task: test
       - task: verify:context
       - task: dogfood

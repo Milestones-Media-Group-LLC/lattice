@@ -131,6 +131,7 @@ nodes:
     files:
       - Taskfile.yml
       - Cargo.toml
+      - VERSION
       - README.md
       - docs/designs/nano-service-architecture.md
     related: [lattice_cli, lattice_app]
@@ -142,8 +143,22 @@ nodes:
     files:
       - .github/workflows/ci.yml
       - .github/workflows/pr-policy.yml
+      - .github/workflows/hardening.yml
+      - .github/workflows/rc-autotag.yml
+      - .github/workflows/release.yml
+      - .github/rulesets/integration.json
+      - .github/rulesets/main.json
+      - .context/orchestration/workflow.md
+      - scripts/release_version.py
+      - scripts/update_homebrew_formula.py
+      - scripts/install.sh
+      - scripts/configure_github.sh
+      - packaging/homebrew/lattice.rb
     related: [taskfile, lattice_cli, lattice_extract]
-    tests: []
+    tests:
+      - scripts/release_version.py
+      - scripts/update_homebrew_formula.py
+      - crates/lattice-cli/src/main.rs
     contracts: [ci_gate]
 
   - id: developer_docs
