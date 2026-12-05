@@ -7,10 +7,4 @@ license.workspace = true
 [dependencies]
 anyhow.workspace = true
 lattice-core.workspace = true
-lattice-extract.workspace = true
-lattice-graph.workspace = true
-lattice-report.workspace = true
 serde_json.workspace = true
-
-[dev-dependencies]
-tempfile.workspace = true

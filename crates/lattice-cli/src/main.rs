@@ -1,14 +1,11 @@
-mod verify_context;
-
 use anyhow::{anyhow, Result};
 use clap::{Parser, Subcommand};
-use lattice_core::{ExtractionCache, GraphSnapshot};
-use lattice_extract::extract_corpus;
-use lattice_graph::{build_snapshot, QueryEngine};
-use lattice_report::{render_markdown_report, write_interactive_html, write_markdown_report};
+use lattice_app::{BuildRequest, LatticeApp, PipelinePreset};
+use lattice_core::{ExportBundle, ExportOptions, GraphSnapshot};
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::Arc;
 
 #[derive(Parser)]
 #[command(
@@ -41,6 +38,12 @@ enum Commands {
         /// Also emit a self-contained interactive graph.html explorer
         #[arg(long)]
         html: bool,
+        /// Graph pipeline preset: default, fast, federated, or scip
+        #[arg(long, default_value = "default")]
+        preset: String,
+        /// Additional exporter formats (comma-separated: json,markdown,html,obsidian,graphml,cypher,mermaid)
+        #[arg(long, value_delimiter = ',')]
+        format: Vec<String>,
     },
 
     /// Search symbols, files, and headings in a built graph
@@ -90,11 +93,29 @@ enum Commands {
         graph: PathBuf,
     },
 
-    /// Print GRAPH_REPORT.md to stdout from a built graph
+    /// Render or export a built graph using registered exporters
     Report {
         #[arg(short, long, default_value = ".lattice/graph.json")]
         graph: PathBuf,
+        /// Exporter format (json, markdown, html, obsidian, graphml, cypher, mermaid)
+        #[arg(long, default_value = "markdown")]
+        format: String,
+        /// Output directory when writing exported artifacts to disk
+        #[arg(short, long)]
+        out: Option<PathBuf>,
     },
+
+    /// Compare two graph.json snapshots and report structural diffs
+    Diff {
+        old_graph: PathBuf,
+        new_graph: PathBuf,
+        /// Optional output directory for a diff-aware interactive graph.html explorer
+        #[arg(long)]
+        html: Option<PathBuf>,
+    },
+
+    /// List registered Lattice nano-services and contract requirements
+    Services,
 
     /// Run the native stdio JSON-RPC 2.0 MCP server for AI agents
     Mcp {
@@ -125,63 +146,65 @@ fn main() -> ExitCode {
 
 fn run() -> Result<ExitCode> {
     let cli = Cli::parse();
+    let app = Arc::new(LatticeApp::default_builtin()?);
+
     match cli.command {
         Commands::Build {
             path,
             out,
             no_cache,
             html,
+            preset,
+            mut format,
         } => {
             let root = path.canonicalize().unwrap_or(path);
             let out_dir = out.unwrap_or_else(|| root.join(".lattice"));
-            let cache_path = out_dir.join("cache.json");
-            let loaded_cache = (!no_cache).then(|| ExtractionCache::load(&cache_path));
-
-            let corpus = extract_corpus(&root, loaded_cache.as_ref())?;
-            let snap = build_snapshot(&root.display().to_string(), &corpus.extractions);
-
-            let graph_path = out_dir.join("graph.json");
-            let report_path = out_dir.join("GRAPH_REPORT.md");
-            snap.save_json(&graph_path)?;
-            write_markdown_report(&snap, &report_path)?;
+            let preset = PipelinePreset::from_str(&preset)?;
             if html {
-                write_interactive_html(&snap, &out_dir.join("graph.html"))?;
+                format.push("html".to_string());
             }
-            corpus.updated_cache.save(&cache_path)?;
+
+            let outcome = app.build(&BuildRequest {
+                root,
+                out_dir: out_dir.clone(),
+                no_cache,
+                preset,
+                formats: format,
+            })?;
 
             if cli.json {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&serde_json::json!({
-                        "graph_path": graph_path,
-                        "report_path": report_path,
-                        "cache_hits": corpus.cache_hits,
-                        "parsed_files": corpus.parsed_files,
-                        "stats": snap.stats
-                    }))?
-                );
+                println!("{}", serde_json::to_string_pretty(&outcome)?);
             } else {
                 println!(
                     "Built Lattice graph: {} files ({} parsed, {} cached) -> {} nodes, {} edges ({} EXTRACTED, {} INFERRED), {} communities",
-                    snap.stats.total_files,
-                    corpus.parsed_files,
-                    corpus.cache_hits,
-                    snap.stats.total_nodes,
-                    snap.stats.total_edges,
-                    snap.stats.extracted_edges,
-                    snap.stats.inferred_edges,
-                    snap.stats.communities
+                    outcome.stats.total_files,
+                    outcome.parsed_files,
+                    outcome.cache_hits,
+                    outcome.stats.total_nodes,
+                    outcome.stats.total_edges,
+                    outcome.stats.extracted_edges,
+                    outcome.stats.inferred_edges,
+                    outcome.stats.communities
                 );
-                println!("  graph:  {}", graph_path.display());
-                println!("  report: {}", report_path.display());
-                if html {
-                    println!("  html:   {}", out_dir.join("graph.html").display());
+                println!("  graph:  {}", outcome.graph_path.display());
+                if let Some(report_path) = &outcome.report_path {
+                    println!("  report: {}", report_path.display());
+                }
+                for written in &outcome.written_files {
+                    if *written != outcome.graph_path
+                        && outcome.report_path.as_ref() != Some(written)
+                    {
+                        println!("  output: {}", written.display());
+                    }
+                }
+                if !outcome.diagnostics.is_empty() {
+                    println!("  diagnostics: {}", outcome.diagnostics.len());
                 }
             }
             Ok(ExitCode::SUCCESS)
         }
         Commands::Query { term, limit, graph } => {
-            let engine = load_engine(&graph)?;
+            let engine = app.load_engine(&graph)?;
             let hits = engine.query(&term, limit);
             if cli.json {
                 println!("{}", serde_json::to_string_pretty(&hits)?);
@@ -198,7 +221,7 @@ fn run() -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Commands::Callers { symbol, graph } => {
-            let engine = load_engine(&graph)?;
+            let engine = app.load_engine(&graph)?;
             let rows = engine.callers(&symbol);
             if cli.json {
                 println!("{}", serde_json::to_string_pretty(&rows)?);
@@ -215,7 +238,7 @@ fn run() -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Commands::Callees { symbol, graph } => {
-            let engine = load_engine(&graph)?;
+            let engine = app.load_engine(&graph)?;
             let rows = engine.callees(&symbol);
             if cli.json {
                 println!("{}", serde_json::to_string_pretty(&rows)?);
@@ -225,7 +248,7 @@ fn run() -> Result<ExitCode> {
                 for (n, e) in rows {
                     println!(
                         "{:?} ({:?})\t{}\t{}:{}",
-                        e.relation, e.confidence, n.label, n.source_file, n.line
+                        e.relation, e.confidence, n.label, e.source_file, e.line
                     );
                 }
             }
@@ -236,7 +259,7 @@ fn run() -> Result<ExitCode> {
             depth,
             graph,
         } => {
-            let engine = load_engine(&graph)?;
+            let engine = app.load_engine(&graph)?;
             let report = engine
                 .impact(&symbol, depth)
                 .ok_or_else(|| anyhow!("symbol '{symbol}' not found"))?;
@@ -263,7 +286,7 @@ fn run() -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Commands::Path { from, to, graph } => {
-            let engine = load_engine(&graph)?;
+            let engine = app.load_engine(&graph)?;
             let path = engine.shortest_path(&from, &to);
             if cli.json {
                 println!("{}", serde_json::to_string_pretty(&path)?);
@@ -273,12 +296,12 @@ fn run() -> Result<ExitCode> {
                     println!("{prefix}{} ({}:{})", n.label, n.source_file, n.line);
                 }
             } else {
-                println!("No directed path found from '{from}' to '{to}'.");
+                println!("No path found from '{from}' to '{to}'.");
             }
             Ok(ExitCode::SUCCESS)
         }
         Commands::Explain { symbol, graph } => {
-            let engine = load_engine(&graph)?;
+            let engine = app.load_engine(&graph)?;
             let report = engine
                 .explain(&symbol)
                 .ok_or_else(|| anyhow!("symbol '{symbol}' not found"))?;
@@ -303,22 +326,96 @@ fn run() -> Result<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
-        Commands::Report { graph } => {
-            let snap = GraphSnapshot::load_json(&graph)?;
-            print!("{}", render_markdown_report(&snap));
+        Commands::Report { graph, format, out } => {
+            let opts = ExportOptions::default();
+            if let Some(out_dir) = out {
+                let written = app.export(&graph, &format, &out_dir, &opts)?;
+                if cli.json {
+                    println!("{}", serde_json::to_string_pretty(&written)?);
+                } else {
+                    for p in written {
+                        println!("wrote {}", p.display());
+                    }
+                }
+            } else {
+                let snap = GraphSnapshot::load_json(&graph)?;
+                let bundle = app.render_bundle(&snap, &format, &opts)?;
+                match bundle {
+                    ExportBundle::Single { bytes, .. } => {
+                        let text = String::from_utf8(bytes)
+                            .map_err(|e| anyhow!("export '{format}' produced non-UTF-8: {e}"))?;
+                        print!("{text}");
+                    }
+                    ExportBundle::Multi(_) => {
+                        return Err(anyhow!(
+                            "exporter '{format}' writes multiple files; specify --out <dir>"
+                        ));
+                    }
+                }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Commands::Diff {
+            old_graph,
+            new_graph,
+            html,
+        } => {
+            let diff = app.diff(&old_graph, &new_graph)?;
+            let mut html_files = Vec::new();
+            if let Some(out_dir) = html {
+                let new_snap = GraphSnapshot::load_json(&new_graph)?;
+                let opts = ExportOptions {
+                    max_html_nodes: None,
+                    diff: Some(diff.clone()),
+                };
+                html_files = app.export_snapshot(&new_snap, "html", &out_dir, &opts)?;
+            }
+            if cli.json {
+                println!("{}", serde_json::to_string_pretty(&diff)?);
+            } else {
+                println!("Diff {} -> {}:", diff.old_root, diff.new_root);
+                println!("  +nodes: {}", diff.added_nodes.len());
+                println!("  -nodes: {}", diff.removed_nodes.len());
+                println!("  +edges: {}", diff.added_edges.len());
+                println!("  -edges: {}", diff.removed_edges.len());
+                println!("  +cycles: {}", diff.added_cycles.len());
+                println!("  resolved cycles: {}", diff.resolved_cycles.len());
+                for p in html_files {
+                    println!("  html: {}", p.display());
+                }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Commands::Services => {
+            let services = app.services();
+            if cli.json {
+                println!("{}", serde_json::to_string_pretty(&services)?);
+            } else {
+                println!("Registered Lattice nano-services ({}):", services.len());
+                for s in services {
+                    println!(
+                        "  {:<36} [{:?}] v{} req={} caps=[{}]",
+                        s.id,
+                        s.kind,
+                        s.version,
+                        s.contract_req,
+                        s.capabilities.join(", ")
+                    );
+                }
+            }
             Ok(ExitCode::SUCCESS)
         }
         Commands::Mcp { root, graph } => {
             let root = root.canonicalize().unwrap_or(root);
             let default_graph = graph.unwrap_or_else(|| root.join(".lattice/graph.json"));
+            let server = app.mcp_server(root, default_graph)?;
             let stdin = io::stdin();
             let stdout = io::stdout();
-            lattice_mcp::serve_stdio(stdin.lock(), stdout.lock(), root, default_graph)?;
+            server.serve_stdio(stdin.lock(), stdout.lock())?;
             Ok(ExitCode::SUCCESS)
         }
         Commands::VerifyContext { root } => {
-            let root = root.canonicalize().unwrap_or(root);
-            let report = verify_context::run_verify_context(&root)?;
+            let report = app.verify_context(&root)?;
             if cli.json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
             } else if report.ok {
@@ -338,9 +435,4 @@ fn run() -> Result<ExitCode> {
             })
         }
     }
-}
-
-fn load_engine(path: &Path) -> Result<QueryEngine> {
-    let snap = GraphSnapshot::load_json(path)?;
-    Ok(QueryEngine::from_snapshot(snap))
 }
