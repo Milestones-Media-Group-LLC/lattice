@@ -13,47 +13,5 @@ jobs:
     name: Validate PR promotion source
     runs-on: ubuntu-latest
     steps:
-      - name: Evaluate base/head branch policy
-        shell: bash
-        env:
-          BASE_REF: ${{ github.event.pull_request.base.ref }}
-          HEAD_REF: ${{ github.event.pull_request.head.ref }}
-          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-          REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          integration_re='^[A-Za-z0-9._-]+/(feature|fix|chore|docs|refactor|test|perf|ci|build|hotfix|spike)/[A-Za-z0-9._/-]+$'
-          bot_re='^(dependabot|renovate|github-actions|ci-bot)/[A-Za-z0-9._/-]+$'
-          main_re='^[A-Za-z0-9._-]+/(hotfix|promote)/[A-Za-z0-9._/-]+$'
-
-          echo "base=$BASE_REF head=$HEAD_REF head_repo=$HEAD_REPO repo=$REPO"
-
-          case "$BASE_REF" in
-            integration)
-              if [[ "$HEAD_REF" == "main" || "$HEAD_REF" == "master" || "$HEAD_REF" == "integration" ]]; then
-                echo "::error::Backmerging '$HEAD_REF' into 'integration' is forbidden; always rebase."
-                exit 1
-              fi
-              if [[ "$HEAD_REF" =~ $integration_re ]] || [[ "$HEAD_REPO" == "$REPO" && "$HEAD_REF" =~ $bot_re ]]; then
-                echo "Branch policy satisfied for integration."
-              else
-                echo "::error::integration accepts only {user}/{feature|fix|chore|docs|refactor|test|perf|ci|build|hotfix|spike}/{slug} or same-repo bot branches (got '$HEAD_REF')."
-                exit 1
-              fi
-              ;;
-            main)
-              if [[ "$HEAD_REPO" != "$REPO" ]]; then
-                echo "::error::main accepts only same-repository branches (got '$HEAD_REPO')."
-                exit 1
-              fi
-              if [[ "$HEAD_REF" != "integration" && ! "$HEAD_REF" =~ $main_re ]]; then
-                echo "::error::main accepts only integration, {user}/hotfix/{slug}, or {user}/promote/{slug} (got '$HEAD_REF')."
-                exit 1
-              fi
-              echo "Branch policy satisfied for main."
-              ;;
-            *)
-              echo "::error::Unexpected base branch '$BASE_REF'."
-              exit 1
-              ;;
-          esac
+      - name: "Evaluate Modified Git Flow branch policy"
+        uses: Milestones-Media-Group-LLC/gitops/actions/pr-policy@4fa70f8c9a4931a492df4161d73b25026828a296 # integration

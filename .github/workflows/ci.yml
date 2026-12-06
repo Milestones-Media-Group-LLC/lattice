@@ -173,7 +173,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Require all Tier 1 CI jobs to succeed
-        env:
-          RESULTS: ${{ toJSON(needs) }}
-        run: |
-          python3 -c 'import json, os, sys; res = json.loads(os.environ["RESULTS"]); bad = {k: v["result"] for k, v in res.items() if v["result"] != "success"}; print("CI results:", {k: v["result"] for k, v in res.items()}); sys.exit(0 if not bad else 1)'
+        uses: Milestones-Media-Group-LLC/gitops/actions/ci-gate@4fa70f8c9a4931a492df4161d73b25026828a296 # integration
+        with:
+          results_json: ${{ toJSON(needs) }}
+          allow_skipped: "false"
