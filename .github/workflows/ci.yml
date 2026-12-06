@@ -14,6 +14,7 @@ concurrency:
 
 permissions:
   contents: read
+  packages: read
 
 env:
   CARGO_TERM_COLOR: always
@@ -171,9 +172,16 @@ jobs:
     if: always()
     needs: [fmt, test, features, isolation, version_and_tooling, dogfood]
     runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/milestones-media-group-llc/gitops/ci-gitops:integration
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GHCR_TOKEN || secrets.GITHUB_TOKEN }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - name: Require all Tier 1 CI jobs to succeed
-        uses: Milestones-Media-Group-LLC/gitops/actions/ci-gate@4fa70f8c9a4931a492df4161d73b25026828a296 # integration
-        with:
-          results_json: ${{ toJSON(needs) }}
-          allow_skipped: "false"
+        env:
+          GATE_RESULTS: ${{ toJSON(needs) }}
+        run: mmg-ci-gate --no-allow-skipped

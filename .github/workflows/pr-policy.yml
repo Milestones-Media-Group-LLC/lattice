@@ -5,13 +5,26 @@ on:
     types: [opened, edited, reopened, synchronize, ready_for_review]
     branches: [integration, main]
 
+concurrency:
+  group: pr-policy-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
+  packages: read
 
 jobs:
   branch-policy:
     name: Validate PR promotion source
     runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/milestones-media-group-llc/gitops/ci-gitops:integration
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GHCR_TOKEN || secrets.GITHUB_TOKEN }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - name: "Evaluate Modified Git Flow branch policy"
-        uses: Milestones-Media-Group-LLC/gitops/actions/pr-policy@4fa70f8c9a4931a492df4161d73b25026828a296 # integration
+        run: mmg-pr-policy --event-path "$GITHUB_EVENT_PATH"
