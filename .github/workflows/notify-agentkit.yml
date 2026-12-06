@@ -1,0 +1,67 @@
+name: "Notify AgentKit on Lattice Push"
+
+on:
+  push:
+    branches: [integration, main]
+  workflow_dispatch:
+
+concurrency:
+  group: notify-agentkit-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  notify-agentkit:
+    name: "Dispatch lattice-updated to AgentKit"
+    runs-on: ubuntu-latest
+    steps:
+      - name: "Detect dispatch credentials"
+        id: creds
+        env:
+          HAS_APP_ID: ${{ secrets.MONOREPO_SYNC_APP_ID != '' }}
+          HAS_APP_KEY: ${{ secrets.MONOREPO_SYNC_APP_PRIVATE_KEY != '' }}
+          HAS_PAT: ${{ secrets.MONOREPO_SYNC_TOKEN != '' }}
+        run: |
+          if [ "$HAS_APP_ID" = "true" ] && [ "$HAS_APP_KEY" = "true" ]; then
+            echo "mode=app" >> "$GITHUB_OUTPUT"
+          elif [ "$HAS_PAT" = "true" ]; then
+            echo "mode=pat" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=none" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: "Mint GitHub App installation token"
+        id: app_token
+        if: steps.creds.outputs.mode == 'app'
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.MONOREPO_SYNC_APP_ID }}
+          private-key: ${{ secrets.MONOREPO_SYNC_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: AgentKit
+
+      - name: "Dispatch lattice-updated to Milestones-Media-Group-LLC/AgentKit"
+        env:
+          CRED_MODE: ${{ steps.creds.outputs.mode }}
+          DISPATCH_TOKEN: ${{ steps.creds.outputs.mode == 'app' && steps.app_token.outputs.token || secrets.MONOREPO_SYNC_TOKEN }}
+          TARGET_REPO: "Milestones-Media-Group-LLC/AgentKit"
+          SHA: ${{ github.sha }}
+          REF: ${{ github.ref }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$CRED_MODE" = "none" ]; then
+            echo "::warning::Skipping AgentKit dispatch: configure org/repo secrets MONOREPO_SYNC_APP_ID + MONOREPO_SYNC_APP_PRIVATE_KEY (or MONOREPO_SYNC_TOKEN)."
+            exit 0
+          fi
+
+          export GH_TOKEN="$DISPATCH_TOKEN"
+          gh api "repos/${TARGET_REPO}/dispatches" \
+            -f event_type=lattice-updated \
+            -f "client_payload[sha]=${SHA}" \
+            -f "client_payload[ref]=${REF}" \
+            -f "client_payload[branch]=${BRANCH}"
+
+          echo "Dispatched lattice-updated (${BRANCH}@${SHA:0:7}) -> ${TARGET_REPO}"
