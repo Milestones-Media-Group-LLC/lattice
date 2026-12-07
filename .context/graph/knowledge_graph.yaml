@@ -27,6 +27,8 @@ nodes:
       - crates/lattice-extract/src/extractors/python.rs
       - crates/lattice-extract/src/extractors/js_ts.rs
       - crates/lattice-extract/src/extractors/proto.rs
+      - crates/lattice-extract/src/extractors/html.rs
+      - crates/lattice-extract/src/extractors/css.rs
       - crates/lattice-extract/src/extractors/markdown.rs
       - crates/lattice-extract/src/extractors/yaml.rs
       - crates/lattice-extract/src/extractors/json.rs
@@ -37,6 +39,8 @@ nodes:
     related: [lattice_core, lattice_app]
     tests:
       - crates/lattice-extract/src/lib.rs
+      - crates/lattice-extract/src/extractors/html.rs
+      - crates/lattice-extract/src/extractors/css.rs
       - crates/lattice-extract/src/extractors/scip.rs
       - crates/lattice-extract/src/extractors/manifest.rs
       - crates/lattice-extract/src/extractors/git.rs
@@ -67,7 +71,7 @@ nodes:
       - crates/lattice-graph/src/passes.rs
       - crates/lattice-graph/src/semantic.rs
       - crates/lattice-graph/tests/kernel.rs
-    contracts: [graph_ir_schema, service_contracts, query_and_clustering, manifest_cross_repo, git_history_and_search, graph_kernel]
+    contracts: [graph_ir_schema, service_contracts, query_and_clustering, manifest_cross_repo, git_history_and_search, bm25_search_index, graph_kernel]
 
   - id: lattice_report
     path: crates/lattice-report

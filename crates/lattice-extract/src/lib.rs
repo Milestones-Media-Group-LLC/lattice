@@ -91,6 +91,12 @@ impl ExtractorRegistry {
         #[cfg(feature = "lang-proto")]
         reg.register_file(Arc::new(extractors::proto::ProtoExtractor))
             .expect("valid built-in ProtoExtractor");
+        #[cfg(feature = "lang-html")]
+        reg.register_file(Arc::new(extractors::html::HtmlExtractor))
+            .expect("valid built-in HtmlExtractor");
+        #[cfg(feature = "lang-css")]
+        reg.register_file(Arc::new(extractors::css::CssExtractor))
+            .expect("valid built-in CssExtractor");
         #[cfg(feature = "docs-md")]
         reg.register_file(Arc::new(extractors::markdown::MarkdownExtractor))
             .expect("valid built-in MarkdownExtractor");

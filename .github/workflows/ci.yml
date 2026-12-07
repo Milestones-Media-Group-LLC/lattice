@@ -53,6 +53,8 @@ jobs:
       matrix:
         feature:
           - lang-rust
+          - lang-html
+          - lang-css
           - docs-md
           - corpus-scip
           - corpus-manifests
@@ -60,6 +62,7 @@ jobs:
           - ast-core
           - plugin-subprocess
           - lang-rust,lang-python,lang-js-ts,docs-md
+          - lang-rust,lang-python,lang-js-ts,lang-html,lang-css,docs-md
     env:
       RUSTFLAGS: -D warnings
     steps:

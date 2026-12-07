@@ -297,3 +297,114 @@ fn benign_proto_parses() {
     assert!(!tree.root_node().has_error());
     assert!(walk_count(Lang::Proto, src).unwrap().visited > 1);
 }
+
+#[cfg(feature = "lang-html")]
+mod html {
+    use super::*;
+
+    #[test]
+    fn benign_html_and_svg_parse_and_walk_deterministically() {
+        let html = "<!DOCTYPE html><html><body><h1 id=\"t\">Hi</h1></body></html>";
+        let svg = "<svg viewBox=\"0 0 10 10\"><rect width=\"10\" height=\"10\"/></svg>";
+        for src in [html, svg] {
+            let tree = parse(Lang::Html, src.as_bytes()).unwrap();
+            assert!(!tree.root_node().has_error());
+            assert_eq!(tree.root_node().kind(), "document");
+            let first = walk_count(Lang::Html, src).unwrap();
+            let second = walk_count(Lang::Html, src).unwrap();
+            assert_eq!(first, second);
+            assert!(first.visited > 1);
+        }
+    }
+
+    #[test]
+    fn adversarial_html_deep_nesting_fails_closed() {
+        let src = format!(
+            "{}<span>x</span>{}",
+            "<div>".repeat(400),
+            "</div>".repeat(400)
+        );
+        assert_eq!(
+            walk_count(Lang::Html, &src),
+            Err(AstError::DepthLimit { max: MAX_AST_DEPTH })
+        );
+
+        use lattice_core::{FileExtractor, FileInput};
+        use lattice_extract::extractors::html::HtmlExtractor;
+
+        let input = FileInput {
+            rel_path: "deep.html",
+            content_hash: "h",
+            bytes: src.as_bytes(),
+        };
+        let err = HtmlExtractor.extract(&input).unwrap_err();
+        assert!(
+            err.to_string().contains("AST depth limit"),
+            "unexpected error: {err}"
+        );
+    }
+
+    #[test]
+    fn adversarial_html_visit_cap_fails_closed() {
+        let src = "<p>a</p>".repeat(8000);
+        assert!(src.len() < MAX_PARSE_BYTES);
+        assert_eq!(
+            walk_count(Lang::Html, &src),
+            Err(AstError::VisitLimit {
+                max: MAX_AST_VISITED
+            })
+        );
+    }
+}
+
+#[cfg(feature = "lang-css")]
+mod css {
+    use super::*;
+
+    #[test]
+    fn benign_css_parses_and_walks_deterministically() {
+        let src = "@import \"./tokens.css\"; :root { --bg: #0b1020; } .card { color: var(--bg); }";
+        let tree = parse(Lang::Css, src.as_bytes()).unwrap();
+        assert!(!tree.root_node().has_error());
+        assert_eq!(tree.root_node().kind(), "stylesheet");
+        let first = walk_count(Lang::Css, src).unwrap();
+        let second = walk_count(Lang::Css, src).unwrap();
+        assert_eq!(first, second);
+        assert!(first.visited > 1);
+    }
+
+    #[test]
+    fn adversarial_css_deep_nesting_fails_closed() {
+        let src = format!("{}color: red;{}", ".a { ".repeat(350), " }".repeat(350));
+        assert_eq!(
+            walk_count(Lang::Css, &src),
+            Err(AstError::DepthLimit { max: MAX_AST_DEPTH })
+        );
+
+        use lattice_core::{FileExtractor, FileInput};
+        use lattice_extract::extractors::css::CssExtractor;
+
+        let input = FileInput {
+            rel_path: "deep.css",
+            content_hash: "h",
+            bytes: src.as_bytes(),
+        };
+        let err = CssExtractor.extract(&input).unwrap_err();
+        assert!(
+            err.to_string().contains("AST depth limit"),
+            "unexpected error: {err}"
+        );
+    }
+
+    #[test]
+    fn adversarial_css_visit_cap_fails_closed() {
+        let src = ".a { color: red; }\n".repeat(4000);
+        assert!(src.len() < MAX_PARSE_BYTES);
+        assert_eq!(
+            walk_count(Lang::Css, &src),
+            Err(AstError::VisitLimit {
+                max: MAX_AST_VISITED
+            })
+        );
+    }
+}

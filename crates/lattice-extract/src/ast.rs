@@ -40,6 +40,10 @@ pub enum Lang {
     Dart,
     #[cfg(feature = "lang-proto")]
     Proto,
+    #[cfg(feature = "lang-html")]
+    Html,
+    #[cfg(feature = "lang-css")]
+    Css,
 }
 
 impl Lang {
@@ -61,6 +65,10 @@ impl Lang {
         Lang::Dart,
         #[cfg(feature = "lang-proto")]
         Lang::Proto,
+        #[cfg(feature = "lang-html")]
+        Lang::Html,
+        #[cfg(feature = "lang-css")]
+        Lang::Css,
     ];
 
     /// Stable lowercase identifier.
@@ -82,6 +90,10 @@ impl Lang {
             Lang::Dart => "dart",
             #[cfg(feature = "lang-proto")]
             Lang::Proto => "proto",
+            #[cfg(feature = "lang-html")]
+            Lang::Html => "html",
+            #[cfg(feature = "lang-css")]
+            Lang::Css => "css",
         }
     }
 
@@ -112,6 +124,10 @@ impl Lang {
             Lang::Dart => &["dart"],
             #[cfg(feature = "lang-proto")]
             Lang::Proto => &["proto"],
+            #[cfg(feature = "lang-html")]
+            Lang::Html => &["html", "htm", "svg"],
+            #[cfg(feature = "lang-css")]
+            Lang::Css => &["css"],
         }
     }
 
@@ -134,6 +150,10 @@ impl Lang {
             Lang::Dart => tree_sitter_dart::LANGUAGE.into(),
             #[cfg(feature = "lang-proto")]
             Lang::Proto => tree_sitter_proto::LANGUAGE.into(),
+            #[cfg(feature = "lang-html")]
+            Lang::Html => tree_sitter_html::LANGUAGE.into(),
+            #[cfg(feature = "lang-css")]
+            Lang::Css => tree_sitter_css::LANGUAGE.into(),
         }
     }
 }

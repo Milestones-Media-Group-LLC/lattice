@@ -8,8 +8,234 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 
-const BM25_K1: f32 = 1.2;
-const BM25_B: f32 = 0.75;
+pub const BM25_K1: f32 = 1.2;
+pub const BM25_B: f32 = 0.75;
+
+/// Tuning parameters (`k1`, `b`) for [`Bm25Index`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Bm25Params {
+    pub k1: f32,
+    pub b: f32,
+}
+
+impl Default for Bm25Params {
+    fn default() -> Self {
+        Self {
+            k1: BM25_K1,
+            b: BM25_B,
+        }
+    }
+}
+
+impl Bm25Params {
+    fn sanitized(self) -> Self {
+        let k1 = if self.k1.is_finite() && self.k1 >= 0.0 {
+            self.k1
+        } else {
+            BM25_K1
+        };
+        let b = if self.b.is_finite() && (0.0..=1.0).contains(&self.b) {
+            self.b
+        } else {
+            BM25_B
+        };
+        Self { k1, b }
+    }
+}
+
+/// Weighted text field attached to a [`Bm25Doc`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Bm25Field<'a> {
+    pub text: &'a str,
+    pub weight: u32,
+}
+
+/// Input document indexed by [`Bm25Index`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Bm25Doc<'a, K> {
+    pub key: K,
+    pub fields: Vec<Bm25Field<'a>>,
+}
+
+/// Ranked result returned by [`Bm25Index`] queries.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Bm25Hit<K> {
+    pub key: K,
+    pub score: f32,
+    pub matched_terms: Vec<String>,
+}
+
+/// Deterministic pure-Rust BM25 inverted index keyed by `K: Ord + Clone`.
+#[derive(Debug, Clone)]
+pub struct Bm25Index<K> {
+    keys: Vec<K>,
+    doc_lens: Vec<usize>,
+    postings: BTreeMap<String, Vec<(usize, u32)>>,
+    avg_doc_len: f32,
+    params: Bm25Params,
+}
+
+impl<K: Ord + Clone> Bm25Index<K> {
+    /// Build a deterministic BM25 index with default parameters (`k1 = 1.2`, `b = 0.75`).
+    pub fn build<'a, I>(docs: I) -> Self
+    where
+        I: IntoIterator<Item = Bm25Doc<'a, K>>,
+    {
+        Self::build_with_params(docs, Bm25Params::default())
+    }
+
+    /// Build a deterministic BM25 index with explicit `k1` / `b` parameters.
+    ///
+    /// Duplicate document keys are merged deterministically; non-finite or out-of-range
+    /// parameters fall back to defaults.
+    pub fn build_with_params<'a, I>(docs: I, params: Bm25Params) -> Self
+    where
+        I: IntoIterator<Item = Bm25Doc<'a, K>>,
+    {
+        let params = params.sanitized();
+        let mut per_doc: BTreeMap<K, (BTreeMap<String, u32>, usize)> = BTreeMap::new();
+
+        for doc in docs {
+            let (tf_map, doc_len) = per_doc
+                .entry(doc.key)
+                .or_insert_with(|| (BTreeMap::new(), 0usize));
+            for field in doc.fields {
+                add_field_tokens(tf_map, doc_len, field.text, field.weight);
+            }
+        }
+
+        let mut keys = Vec::with_capacity(per_doc.len());
+        let mut doc_lens = Vec::with_capacity(per_doc.len());
+        let mut postings: BTreeMap<String, Vec<(usize, u32)>> = BTreeMap::new();
+        let mut total_doc_len: usize = 0;
+
+        for (doc_idx, (key, (tf_map, doc_len))) in per_doc.into_iter().enumerate() {
+            total_doc_len = total_doc_len.saturating_add(doc_len);
+            for (term, tf) in tf_map {
+                postings.entry(term).or_default().push((doc_idx, tf));
+            }
+            keys.push(key);
+            doc_lens.push(doc_len);
+        }
+
+        let avg_doc_len = if keys.is_empty() || total_doc_len == 0 {
+            1.0
+        } else {
+            total_doc_len as f32 / keys.len() as f32
+        };
+
+        Self {
+            keys,
+            doc_lens,
+            postings,
+            avg_doc_len,
+            params,
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.keys.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.keys.is_empty()
+    }
+
+    pub fn term_count(&self) -> usize {
+        self.postings.len()
+    }
+
+    pub fn avg_doc_len(&self) -> f32 {
+        self.avg_doc_len
+    }
+
+    pub fn search(&self, query: &str, limit: usize) -> Vec<Bm25Hit<K>> {
+        self.search_with(query, limit, |_| true, |_, score| score)
+    }
+
+    pub fn search_filtered<F>(&self, query: &str, limit: usize, filter: F) -> Vec<Bm25Hit<K>>
+    where
+        F: FnMut(&K) -> bool,
+    {
+        self.search_with(query, limit, filter, |_, score| score)
+    }
+
+    pub fn search_with<F, S>(
+        &self,
+        query: &str,
+        limit: usize,
+        mut filter: F,
+        mut score_transform: S,
+    ) -> Vec<Bm25Hit<K>>
+    where
+        F: FnMut(&K) -> bool,
+        S: FnMut(&K, f32) -> f32,
+    {
+        if self.keys.is_empty() || limit == 0 {
+            return Vec::new();
+        }
+        let query_terms: BTreeSet<String> = split_identifier_tokens(query).into_iter().collect();
+        if query_terms.is_empty() {
+            return Vec::new();
+        }
+
+        let n_docs = self.keys.len() as f32;
+        let k1 = self.params.k1;
+        let b = self.params.b;
+        let mut accum: BTreeMap<usize, (f32, Vec<String>)> = BTreeMap::new();
+
+        for term in query_terms {
+            let Some(posting_list) = self.postings.get(&term) else {
+                continue;
+            };
+            let df = posting_list.len() as f32;
+            let idf = (((n_docs - df + 0.5) / (df + 0.5)) + 1.0).ln();
+
+            for &(doc_idx, tf_raw) in posting_list {
+                let key = &self.keys[doc_idx];
+                if !filter(key) {
+                    continue;
+                }
+
+                let tf = tf_raw as f32;
+                let dl = self.doc_lens[doc_idx] as f32;
+                let denom = tf + k1 * (1.0 - b + b * (dl / self.avg_doc_len));
+                if denom <= 0.0 || !denom.is_finite() {
+                    continue;
+                }
+                let bm25_part = idf * (tf * (k1 + 1.0)) / denom;
+
+                let entry = accum
+                    .entry(doc_idx)
+                    .or_insert_with(|| (0.0_f32, Vec::new()));
+                entry.0 += bm25_part;
+                entry.1.push(term.clone());
+            }
+        }
+
+        let mut hits: Vec<Bm25Hit<K>> = accum
+            .into_iter()
+            .map(|(doc_idx, (bm25_score, matched_terms))| {
+                let key = &self.keys[doc_idx];
+                let raw_score = score_transform(key, bm25_score);
+                let score = if raw_score.is_finite() {
+                    raw_score
+                } else {
+                    0.0
+                };
+                Bm25Hit {
+                    key: key.clone(),
+                    score,
+                    matched_terms,
+                }
+            })
+            .collect();
+
+        hits.sort_by(|a, b| b.score.total_cmp(&a.score).then_with(|| a.key.cmp(&b.key)));
+        hits.truncate(limit);
+        hits
+    }
+}
 
 /// Split an identifier, symbol, or path into lowercase tokens (`len >= 2`),
 /// splitting on non-alphanumeric separators and camelCase / PascalCase / acronym boundaries.
@@ -91,7 +317,6 @@ struct IndexedDoc {
     language: String,
     source_file: String,
     line: usize,
-    doc_len: usize,
     degree: usize,
     git_commits: Option<u64>,
     repo: Option<String>,
@@ -101,8 +326,7 @@ struct IndexedDoc {
 #[derive(Debug, Clone)]
 pub struct SemanticIndex {
     docs: Vec<IndexedDoc>,
-    postings: BTreeMap<String, Vec<(usize, u32)>>,
-    avg_doc_len: f32,
+    bm25: Bm25Index<usize>,
 }
 
 impl SemanticIndex {
@@ -131,16 +355,45 @@ impl SemanticIndex {
         }
 
         let mut docs = Vec::with_capacity(sorted_nodes.len());
-        let mut postings: BTreeMap<String, Vec<(usize, u32)>> = BTreeMap::new();
-        let mut total_doc_len: usize = 0;
+        let mut bm25_docs = Vec::with_capacity(sorted_nodes.len());
 
         for (doc_idx, node) in sorted_nodes.into_iter().enumerate() {
-            let (tf_map, doc_len) = extract_weighted_terms(node);
-            total_doc_len += doc_len;
-
-            for (term, tf) in tf_map {
-                postings.entry(term).or_default().push((doc_idx, tf));
+            let mut fields = vec![
+                Bm25Field {
+                    text: &node.label,
+                    weight: 3,
+                },
+                Bm25Field {
+                    text: &node.source_file,
+                    weight: 2,
+                },
+            ];
+            if let Some(sig) = node.signature.as_deref() {
+                fields.push(Bm25Field {
+                    text: sig,
+                    weight: 1,
+                });
             }
+            for key in ["scip_symbol", "package_name", "repo"] {
+                if let Some(val) = node.meta.get(key).and_then(|v| v.as_str()) {
+                    fields.push(Bm25Field {
+                        text: val,
+                        weight: 1,
+                    });
+                }
+            }
+            fields.push(Bm25Field {
+                text: node_kind_str(node.kind),
+                weight: 1,
+            });
+            fields.push(Bm25Field {
+                text: &node.language,
+                weight: 1,
+            });
+            bm25_docs.push(Bm25Doc {
+                key: doc_idx,
+                fields,
+            });
 
             let git_commits = node.meta.get("git_commits").and_then(|v| v.as_u64());
             let repo = node
@@ -156,71 +409,32 @@ impl SemanticIndex {
                 language: node.language.clone(),
                 source_file: node.source_file.clone(),
                 line: node.line,
-                doc_len,
                 degree: degrees[doc_idx],
                 git_commits,
                 repo,
             });
         }
 
-        let avg_doc_len = if docs.is_empty() || total_doc_len == 0 {
-            1.0
-        } else {
-            total_doc_len as f32 / docs.len() as f32
-        };
-
-        Self {
-            docs,
-            postings,
-            avg_doc_len,
-        }
+        let bm25 = Bm25Index::build(bm25_docs);
+        Self { docs, bm25 }
     }
 
     pub fn search(&self, query: &str, opts: &SemanticSearchOptions) -> Vec<SemanticSearchHit> {
-        if self.docs.is_empty() {
-            return Vec::new();
-        }
-        let query_terms: BTreeSet<String> = split_identifier_tokens(query).into_iter().collect();
-        if query_terms.is_empty() {
-            return Vec::new();
-        }
-
-        let n_docs = self.docs.len() as f32;
-        let mut accum: BTreeMap<usize, (f32, Vec<String>)> = BTreeMap::new();
-
-        for term in query_terms {
-            let Some(posting_list) = self.postings.get(&term) else {
-                continue;
-            };
-            let df = posting_list.len() as f32;
-            let idf = (((n_docs - df + 0.5) / (df + 0.5)) + 1.0).ln();
-
-            for &(doc_idx, tf_raw) in posting_list {
-                let doc = &self.docs[doc_idx];
-                if !doc_matches_filters(doc, opts) {
-                    continue;
-                }
-
-                let tf = tf_raw as f32;
-                let dl = doc.doc_len as f32;
-                let denom = tf + BM25_K1 * (1.0 - BM25_B + BM25_B * (dl / self.avg_doc_len));
-                let bm25_part = idf * (tf * (BM25_K1 + 1.0)) / denom;
-
-                let entry = accum
-                    .entry(doc_idx)
-                    .or_insert_with(|| (0.0_f32, Vec::new()));
-                entry.0 += bm25_part;
-                entry.1.push(term.clone());
-            }
-        }
-
-        let mut hits: Vec<SemanticSearchHit> = accum
+        let limit = if opts.limit == 0 { 20 } else { opts.limit };
+        self.bm25
+            .search_with(
+                query,
+                limit,
+                |&doc_idx| doc_matches_filters(&self.docs[doc_idx], opts),
+                |&doc_idx, bm25_score| {
+                    let centrality_boost =
+                        1.0 + 0.1 * (1.0 + self.docs[doc_idx].degree as f32).ln();
+                    bm25_score * centrality_boost
+                },
+            )
             .into_iter()
-            .map(|(doc_idx, (bm25_score, matched_terms))| {
-                let doc = &self.docs[doc_idx];
-                let centrality_boost = 1.0 + 0.1 * (1.0 + doc.degree as f32).ln();
-                let score = bm25_score * centrality_boost;
-
+            .map(|hit| {
+                let doc = &self.docs[hit.key];
                 SemanticSearchHit {
                     node_id: doc.node_id.clone(),
                     label: doc.label.clone(),
@@ -228,23 +442,14 @@ impl SemanticIndex {
                     language: doc.language.clone(),
                     source_file: doc.source_file.clone(),
                     line: doc.line,
-                    score,
-                    matched_terms,
+                    score: hit.score,
+                    matched_terms: hit.matched_terms,
                     degree: doc.degree,
                     git_commits: doc.git_commits,
                     repo: doc.repo.clone(),
                 }
             })
-            .collect();
-
-        hits.sort_by(|a, b| {
-            b.score
-                .total_cmp(&a.score)
-                .then_with(|| a.node_id.cmp(&b.node_id))
-        });
-        let limit = if opts.limit == 0 { 20 } else { opts.limit };
-        hits.truncate(limit);
-        hits
+            .collect()
     }
 }
 
@@ -268,12 +473,13 @@ fn doc_matches_filters(doc: &IndexedDoc, opts: &SemanticSearchOptions) -> bool {
 }
 
 fn add_field_tokens(tf: &mut BTreeMap<String, u32>, doc_len: &mut usize, text: &str, weight: u32) {
-    if text.trim().is_empty() {
+    if weight == 0 || text.trim().is_empty() {
         return;
     }
     for tok in split_identifier_tokens(text) {
-        *tf.entry(tok).or_insert(0) += weight;
-        *doc_len += weight as usize;
+        let entry = tf.entry(tok).or_insert(0);
+        *entry = entry.saturating_add(weight);
+        *doc_len = doc_len.saturating_add(weight as usize);
     }
 }
 
@@ -295,27 +501,6 @@ fn node_kind_str(kind: NodeKind) -> &'static str {
         NodeKind::Heading => "heading",
         NodeKind::ConfigKey => "config_key",
     }
-}
-
-fn extract_weighted_terms(node: &Node) -> (BTreeMap<String, u32>, usize) {
-    let mut tf = BTreeMap::new();
-    let mut doc_len = 0usize;
-
-    add_field_tokens(&mut tf, &mut doc_len, &node.label, 3);
-    add_field_tokens(&mut tf, &mut doc_len, &node.source_file, 2);
-
-    if let Some(sig) = node.signature.as_deref() {
-        add_field_tokens(&mut tf, &mut doc_len, sig, 1);
-    }
-    for key in ["scip_symbol", "package_name", "repo"] {
-        if let Some(val) = node.meta.get(key).and_then(|v| v.as_str()) {
-            add_field_tokens(&mut tf, &mut doc_len, val, 1);
-        }
-    }
-    add_field_tokens(&mut tf, &mut doc_len, node_kind_str(node.kind), 1);
-    add_field_tokens(&mut tf, &mut doc_len, &node.language, 1);
-
-    (tf, doc_len)
 }
 
 /// Identifies git churn hotspots weighted by structural graph degree.
@@ -630,6 +815,145 @@ mod tests {
         assert!(idx
             .search("a", &SemanticSearchOptions::default())
             .is_empty());
+    }
+
+    #[test]
+    fn bm25_index_weighted_fields_splitting_and_tie_breaking() {
+        let docs_fwd = vec![
+            Bm25Doc {
+                key: "a_theme",
+                fields: vec![
+                    Bm25Field {
+                        text: "MinimalEditorialSurface",
+                        weight: 3,
+                    },
+                    Bm25Field {
+                        text: "editorial-grid typography",
+                        weight: 1,
+                    },
+                ],
+            },
+            Bm25Doc {
+                key: "b_body",
+                fields: vec![Bm25Field {
+                    text: "editorial note",
+                    weight: 1,
+                }],
+            },
+            Bm25Doc {
+                key: "b_tie",
+                fields: vec![Bm25Field {
+                    text: "alphaToken",
+                    weight: 2,
+                }],
+            },
+            Bm25Doc {
+                key: "a_tie",
+                fields: vec![Bm25Field {
+                    text: "alphaToken",
+                    weight: 2,
+                }],
+            },
+        ];
+        let idx_fwd = Bm25Index::build(docs_fwd.clone());
+        let idx_rev = Bm25Index::build(docs_fwd.into_iter().rev());
+
+        assert_eq!(idx_fwd.len(), 4);
+        assert!(!idx_fwd.is_empty());
+        assert!(idx_fwd.term_count() >= 5);
+        assert!(idx_fwd.avg_doc_len() > 0.0);
+
+        // Weighted field boosts "a_theme" over "b_body" and splits camelCase/kebab tokens.
+        let hits_fwd = idx_fwd.search("minimal editorial surface", 10);
+        let hits_rev = idx_rev.search("minimal editorial surface", 10);
+        assert_eq!(format!("{hits_fwd:?}"), format!("{hits_rev:?}"));
+        assert_eq!(hits_fwd.len(), 2);
+        assert_eq!(hits_fwd[0].key, "a_theme");
+        assert_eq!(
+            hits_fwd[0].matched_terms,
+            vec!["editorial", "minimal", "surface"]
+        );
+        assert!(hits_fwd[0].score > hits_fwd[1].score);
+
+        // Exact-score ties break deterministically by K::Ord ascending ("a_tie" < "b_tie").
+        let tie_hits = idx_fwd.search("alpha", 10);
+        assert_eq!(tie_hits.len(), 2);
+        assert_eq!(tie_hits[0].key, "a_tie");
+        assert_eq!(tie_hits[1].key, "b_tie");
+        assert_eq!(tie_hits[0].score, tie_hits[1].score);
+
+        // Filtered and score-transformed search.
+        let filtered = idx_fwd.search_filtered("alpha", 10, |k| *k == "b_tie");
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].key, "b_tie");
+
+        let boosted = idx_fwd.search_with(
+            "alpha",
+            1,
+            |_| true,
+            |k, s| if *k == "b_tie" { s * 10.0 } else { s },
+        );
+        assert_eq!(boosted.len(), 1);
+        assert_eq!(boosted[0].key, "b_tie");
+
+        // Edge cases: limit == 0, empty query, short tokens, zero weights.
+        assert!(idx_fwd.search("editorial", 0).is_empty());
+        assert!(idx_fwd.search("", 10).is_empty());
+        assert!(idx_fwd.search("x", 10).is_empty());
+    }
+
+    #[test]
+    fn bm25_index_empty_duplicates_and_param_sanitization() {
+        let empty: Bm25Index<String> = Bm25Index::build(Vec::<Bm25Doc<'_, String>>::new());
+        assert!(empty.is_empty());
+        assert_eq!(empty.len(), 0);
+        assert_eq!(empty.term_count(), 0);
+        assert_eq!(empty.avg_doc_len(), 1.0);
+        assert!(empty.search("anything", 5).is_empty());
+
+        // Duplicate keys merge deterministically, and zero-weight fields are ignored.
+        let dup = Bm25Index::build_with_params(
+            vec![
+                Bm25Doc {
+                    key: 10u32,
+                    fields: vec![
+                        Bm25Field {
+                            text: "brutalism grid",
+                            weight: 2,
+                        },
+                        Bm25Field {
+                            text: "ignored_zero_weight",
+                            weight: 0,
+                        },
+                    ],
+                },
+                Bm25Doc {
+                    key: 10u32,
+                    fields: vec![Bm25Field {
+                        text: "monochrome palette",
+                        weight: 1,
+                    }],
+                },
+                Bm25Doc {
+                    key: 20u32,
+                    fields: vec![Bm25Field {
+                        text: "",
+                        weight: 3,
+                    }],
+                },
+            ],
+            Bm25Params {
+                k1: f32::NAN,
+                b: 2.5,
+            },
+        );
+        assert_eq!(dup.len(), 2);
+        assert!(dup.search("ignored_zero_weight", 5).is_empty());
+        let hits = dup.search("brutalism monochrome", 5);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].key, 10);
+        assert!(hits[0].score.is_finite() && hits[0].score > 0.0);
+        assert_eq!(hits[0].matched_terms, vec!["brutalism", "monochrome"]);
     }
 
     #[test]
