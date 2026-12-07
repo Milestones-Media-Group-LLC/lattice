@@ -12,6 +12,8 @@ lang-go = ["ast-core", "dep:tree-sitter-go"]
 lang-python = ["ast-core", "dep:tree-sitter-python"]
 lang-js-ts = ["ast-core", "dep:tree-sitter-typescript", "dep:tree-sitter-javascript"]
 lang-proto = ["ast-core", "dep:tree-sitter-proto"]
+lang-html = ["ast-core", "dep:tree-sitter-html"]
+lang-css = ["ast-core", "dep:tree-sitter-css"]
 docs-md = []
 docs-yaml = ["dep:serde_yaml"]
 docs-json = []
@@ -26,6 +28,8 @@ default = [
     "lang-python",
     "lang-js-ts",
     "lang-proto",
+    "lang-html",
+    "lang-css",
     "docs-md",
     "docs-yaml",
     "docs-json",
@@ -43,8 +47,10 @@ rayon.workspace = true
 serde_json.workspace = true
 serde_yaml = { workspace = true, optional = true }
 tree-sitter = { workspace = true, optional = true }
+tree-sitter-css = { workspace = true, optional = true }
 tree-sitter-dart = { workspace = true, optional = true }
 tree-sitter-go = { workspace = true, optional = true }
+tree-sitter-html = { workspace = true, optional = true }
 tree-sitter-javascript = { workspace = true, optional = true }
 tree-sitter-proto = { workspace = true, optional = true }
 tree-sitter-python = { workspace = true, optional = true }

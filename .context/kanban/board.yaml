@@ -1,6 +1,6 @@
 version: 1
 board_id: lattice
-last_updated: "2026-12-05"
+last_updated: "2026-12-07"
 states:
   - BACKLOG
   - READY
@@ -327,7 +327,7 @@ tasks:
 
   - id: LAT-008
     title: Add library graph kernel, bounded AST module, plugin-subprocess gate, and tree-sitter 0.27 bump for AgentKit convergence
-    status: REVIEW
+    status: DONE
     owner: primary_agent
     depends_on:
       - LAT-007
@@ -387,4 +387,50 @@ tasks:
     verification: []
     blockers: []
     next_action: "Evaluate refactoring `crates/lattice-graph/src/query.rs` over `lattice_graph::kernel` once AgentKit convergence PRs land."
+
+  - id: LAT-010
+    title: Add native lang-html and lang-css extractors, web-asset resolution, and generic pure-Rust Bm25Index<K>
+    status: REVIEW
+    owner: primary_agent
+    depends_on:
+      - LAT-008
+    scope:
+      - Cargo.toml
+      - Cargo.lock
+      - crates/lattice-extract/Cargo.toml
+      - crates/lattice-extract/src/lib.rs
+      - crates/lattice-extract/src/ast.rs
+      - crates/lattice-extract/src/extractors/mod.rs
+      - crates/lattice-extract/src/extractors/support.rs
+      - crates/lattice-extract/src/extractors/html.rs
+      - crates/lattice-extract/src/extractors/css.rs
+      - crates/lattice-extract/tests/ast.rs
+      - crates/lattice-graph/src/resolvers.rs
+      - crates/lattice-graph/src/semantic.rs
+      - .github/workflows/ci.yml
+      - .github/workflows/hardening.yml
+      - .context/contracts/registry.yaml
+      - .context/graph/knowledge_graph.yaml
+      - .context/system/platform-overview.md
+      - .context/kanban/board.yaml
+      - docs/branding.md
+      - docs/designs/nano-service-architecture.md
+      - docs/extending-lattice.md
+    acceptance_criteria:
+      - "Feature-gated `lang-html` (`tree-sitter-html = 0.23`) and `lang-css` (`tree-sitter-css = 0.25`) extend `lattice_extract::ast::Lang`, register `HtmlExtractor` (`html`, `htm`, `svg`) and `CssExtractor` (`css`) in `ExtractorRegistry::default_builtin()` (`49` total services) with `#![forbid(unsafe_code)]`, bounded AST depth/visit enforcement, and zero `std::process` references"
+      - "`LangAwareResolver` resolves relative and root-relative HTML/CSS `<link>`/`<script>`/`@import` asset links cleanly while ignoring external/fragment URLs, and cross-file CSS `var(--token)` references link to `NodeKind::ConfigKey` definitions via `GraphPipeline`"
+      - "Generic deterministic pure-Rust `Bm25Index<K>` (`Bm25Doc`, `Bm25Field`, `Bm25Hit`, `Bm25Params`) extracted in `lattice_graph::semantic` with `SemanticIndex` delegating to `Bm25Index<usize>` cleanly"
+      - "Benign and adversarial depth/visit-cap fixtures pass for `lang-html` and `lang-css`, all 11 CI feature-matrix profiles pass under `--locked -D warnings`, `INV-04` isolation passes, and self-graph dogfood builds cleanly with zero SVG extractor diagnostics"
+    verification:
+      - working_directory: "."
+        command: "cargo fmt --all -- --check && RUSTFLAGS=\"-D warnings\" cargo test --workspace --locked"
+        result: "pass (all 7 workspace crates pass with -D warnings: app 22, core 6, extract 58 [33 unit + 24 ast + 1 process_isolation], graph 28 [21 unit + 7 kernel], mcp 7, report 10, cli 1)"
+      - working_directory: "."
+        command: "RUSTFLAGS=\"-D warnings\" cargo test -p lattice-extract --locked --no-default-features --features <11 CI matrix combinations>"
+        result: "pass (lang-rust: 19, lang-html: 16, lang-css: 15, docs-md: 9, corpus-scip: 14, corpus-manifests: 13, corpus-git: 10, ast-core: 11, plugin-subprocess: 7, library-profile-4: 25, library-profile-6: 34)"
+      - working_directory: "."
+        command: "./bin/lattice verify-context --root . && ./bin/lattice build . --out .lattice --html --format json,markdown,html,obsidian,graphml,cypher,mermaid"
+        result: "pass (49 services; 3 YAML + 14 MD passed; dogfood 106 files -> 1439 nodes, 4085 edges, 145 communities, 32 SVG nodes, 0 diagnostics)"
+    blockers: []
+    next_action: "Open PR antigravity/feature/lat-010-html-css-and-bm25 -> integration and monitor Lattice CI checks."
 

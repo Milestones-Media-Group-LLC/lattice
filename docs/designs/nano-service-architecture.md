@@ -57,7 +57,7 @@ Files: [`crates/lattice-extract/src/lib.rs`](../../crates/lattice-extract/src/li
 - **Traits:** `FileExtractor` (`descriptor`, `matches`, `extract`) and `CorpusExtractor` (`descriptor`, `extract_corpus`).
 - **Registry:** `ExtractorRegistry` sorts registered extractors deterministically by `(descriptor.priority, descriptor.id)` (`INV-02`) and enforces unique IDs and `GRAPH_SCHEMA_VERSION` contract compatibility (`INV-08`).
 - **Cargo Feature Isolation:** `ExtractorRegistry::default_builtin()` composes only enabled features:
-  - AST (`ast-core`): `lang-rust`, `lang-dart`, `lang-go`, `lang-python`, `lang-js-ts` (TS, TSX, JS), `lang-proto`
+  - AST (`ast-core`): `lang-rust`, `lang-dart`, `lang-go`, `lang-python`, `lang-js-ts` (TS, TSX, JS), `lang-proto`, `lang-html` (HTML, SVG), `lang-css`
   - Docs/Config: `docs-md`, `docs-yaml`, `docs-json`
   - Corpus (all default-on, zero new external crates): `corpus-scip`, `corpus-manifests`, `corpus-git`
 - **SCIP Ingestion — [`ScipCorpusExtractor`](../../crates/lattice-extract/src/extractors/scip.rs)** (`extractor.corpus.scip`, `0.1.0`, priority `50`): a pure-Rust protobuf decoder (`decode_scip_index`) reads `index.scip` or `.lattice/index.scip`, enriches matching AST nodes with `meta.scip_symbol` (same-id meta merge in `merge_extraction`), and emits `Implements` / `References` edges plus `Imports` / `Calls` / `References` `PendingRef`s that `ScipRefResolver` resolves at `EXTRACTED` `1.0` (`INV-01`).
@@ -71,7 +71,7 @@ Files: [`crates/lattice-graph/src/lib.rs`](../../crates/lattice-graph/src/lib.rs
 
 - **`RefResolver` Strategies:**
   - `ScipRefResolver` (`graph.resolver.scip`, priority `10`): exact `Node.meta["scip_symbol"]` links (`EXTRACTED`).
-  - `LangAwareResolver` (`graph.resolver.lang_aware`, priority `20`): language-specific import path resolution for Dart, Rust, JS/TS, Python, Go, and Proto.
+  - `LangAwareResolver` (`graph.resolver.lang_aware`, priority `20`): language-specific import path resolution for Dart, Rust, JS/TS, Python, Go, Proto, HTML, and CSS.
   - `ManifestRefResolver` (`graph.resolver.manifest`, priority `25`): package/manifest-aware resolution linking `Cargo.toml`, Dart `package:<pkg>/...`, Go modules, and `.proto` imports across federated subrepos.
   - `FederatedRepoResolver` (`graph.resolver.federated`, priority `30`): cross-package/repo prefix resolution for monorepo layouts.
   - `HeuristicResolver` (`graph.resolver.heuristic`, priority `40`): canonical symbol/path fallback (`INFERRED` / `AMBIGUOUS`).
@@ -85,7 +85,7 @@ Files: [`crates/lattice-graph/src/lib.rs`](../../crates/lattice-graph/src/lib.rs
   - `ImportCyclesPass` (`graph.analysis.import_cycles`): Tarjan SCC cycle detection on `EdgeKind::Imports`.
   - `BoundaryAuditPass` (`graph.analysis.boundary_audit`): cross-boundary edge audit stored in `GraphSnapshot.extensions["boundary_audit"]`.
   - `ChurnHotspotsPass` (`graph.analysis.churn_hotspots`): ranks files by `(commits * ln(2 + degree))` in `GraphSnapshot.extensions["churn_hotspots"]`.
-  - `SemanticIndex` (`semantic.rs`): deterministic pure-Rust BM25 (`k1=1.2, b=0.75`) with camelCase/snake_case tokenization and structural centrality boost.
+  - `Bm25Index<K>` & `SemanticIndex` (`semantic.rs`): deterministic pure-Rust BM25 (`k1=1.2, b=0.75`) with camelCase/snake_case tokenization and optional filter/score transforms (including structural centrality boost for graph search).
 - **`SnapshotDiffStrategy`:** `DefaultDiffStrategy` (`graph.diff.default`) produces deterministic `GraphDiff` values (`added_nodes`, `removed_nodes`, `added_edges`, `removed_edges`, `added_cycles`, `resolved_cycles`).
 - **`GraphPipeline` & `PipelinePreset`:** Built via `GraphPipelineBuilder` or `GraphPipeline::preset(...)` supporting `default`, `fast`, `federated`, and `scip`. Resolvers and passes execute under `ServiceBoundary::run`, forwarding upstream and pipeline `ServiceDiagnostic` records into `GraphSnapshot.diagnostics`.
 

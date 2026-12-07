@@ -35,6 +35,8 @@ contracts:
       - crates/lattice-extract/src/extractors/python.rs
       - crates/lattice-extract/src/extractors/js_ts.rs
       - crates/lattice-extract/src/extractors/proto.rs
+      - crates/lattice-extract/src/extractors/html.rs
+      - crates/lattice-extract/src/extractors/css.rs
       - crates/lattice-extract/src/extractors/markdown.rs
       - crates/lattice-extract/src/extractors/yaml.rs
       - crates/lattice-extract/src/extractors/json.rs
@@ -66,6 +68,17 @@ contracts:
       - crates/lattice-graph/src/lib.rs
       - crates/lattice-graph/src/manifest_resolver.rs
       - crates/lattice-graph/src/passes.rs
+      - crates/lattice-graph/src/semantic.rs
+
+  - id: bm25_search_index
+    # Generic deterministic pure-Rust BM25 inverted index (`Bm25Index<K>`, `Bm25Doc`, `Bm25Field`,
+    # `Bm25Hit`, `Bm25Params`, and `split_identifier_tokens`) shared by `SemanticIndex` and downstream consumers.
+    authority:
+      - crates/lattice-graph/src/semantic.rs
+    implementation:
+      - crates/lattice-graph/src/semantic.rs
+    consumers: [lattice_graph, lattice_app, lattice_cli, agentkit_core]
+    verification:
       - crates/lattice-graph/src/semantic.rs
 
   - id: graph_kernel
