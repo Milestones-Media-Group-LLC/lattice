@@ -1,4 +1,4 @@
-name: "Notify AgentKit on Lattice Push"
+name: "Notify NFRD on Lattice Push"
 
 on:
   push:
@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   notify-agentkit:
-    name: "Dispatch lattice-updated to AgentKit"
+    name: "Dispatch lattice-updated to NFRD"
     runs-on: ubuntu-latest
     steps:
       - name: "Detect dispatch credentials"
@@ -40,20 +40,20 @@ jobs:
           app-id: ${{ secrets.MONOREPO_SYNC_APP_ID }}
           private-key: ${{ secrets.MONOREPO_SYNC_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
-          repositories: AgentKit
+          repositories: NFRD
 
-      - name: "Dispatch lattice-updated to Milestones-Media-Group-LLC/AgentKit"
+      - name: "Dispatch lattice-updated to Milestones-Media-Group-LLC/NFRD"
         env:
           CRED_MODE: ${{ steps.creds.outputs.mode }}
           DISPATCH_TOKEN: ${{ steps.creds.outputs.mode == 'app' && steps.app_token.outputs.token || secrets.MONOREPO_SYNC_TOKEN }}
-          TARGET_REPO: "Milestones-Media-Group-LLC/AgentKit"
+          TARGET_REPO: "Milestones-Media-Group-LLC/NFRD"
           SHA: ${{ github.sha }}
           REF: ${{ github.ref }}
           BRANCH: ${{ github.ref_name }}
         run: |
           set -euo pipefail
           if [ "$CRED_MODE" = "none" ]; then
-            echo "::warning::Skipping AgentKit dispatch: configure org/repo secrets MONOREPO_SYNC_APP_ID + MONOREPO_SYNC_APP_PRIVATE_KEY (or MONOREPO_SYNC_TOKEN)."
+            echo "::warning::Skipping NFRD dispatch: configure org/repo secrets MONOREPO_SYNC_APP_ID + MONOREPO_SYNC_APP_PRIVATE_KEY (or MONOREPO_SYNC_TOKEN)."
             exit 0
           fi
 
