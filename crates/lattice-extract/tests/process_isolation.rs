@@ -52,7 +52,9 @@ fn process_spawning_is_confined_to_feature_gated_modules() {
         "ungated process spawning in {offenders:?}"
     );
 
-    let mods = fs::read_to_string(root.join("src/extractors/mod.rs")).unwrap().replace("\r\n", "\n");
+    let mods = fs::read_to_string(root.join("src/extractors/mod.rs"))
+        .unwrap()
+        .replace("\r\n", "\n");
     for (path, feature) in GATED {
         let module = Path::new(path).file_stem().unwrap().to_string_lossy();
         let gate = format!("#[cfg(feature = \"{feature}\")]\npub mod {module};");
