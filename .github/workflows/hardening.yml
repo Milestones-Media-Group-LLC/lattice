@@ -22,6 +22,7 @@ jobs:
   origin:
     name: Verify Promotion Origin (integration or hotfix -> main)
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/github-script@v7
         with:
@@ -44,6 +45,7 @@ jobs:
   contracts:
     name: Contracts, Version & Context Invariants
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -93,6 +95,7 @@ jobs:
   linux:
     name: Linux Release Hardening
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     env:
       RUSTFLAGS: -D warnings
     steps:
@@ -126,6 +129,7 @@ jobs:
   macos:
     name: macOS Release Hardening
     runs-on: macos-latest
+    timeout-minutes: 25
     env:
       RUSTFLAGS: -D warnings
     steps:
@@ -148,6 +152,7 @@ jobs:
   windows:
     name: Windows Release Hardening
     runs-on: windows-latest
+    timeout-minutes: 25
     env:
       RUSTFLAGS: -D warnings
     steps:
@@ -172,6 +177,7 @@ jobs:
     if: always()
     needs: [origin, contracts, linux, macos, windows]
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     permissions:
       contents: write
       pull-requests: write
