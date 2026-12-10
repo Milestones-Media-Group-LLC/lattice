@@ -29,6 +29,7 @@ jobs:
     name: Resolve hardened commit & release version
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     outputs:
       sha: ${{ steps.resolve.outputs.sha }}
       rc_tag: ${{ steps.resolve.outputs.rc_tag }}
@@ -144,6 +145,7 @@ jobs:
             bin_name: lattice.exe
             native_smoke: "true"
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
@@ -243,6 +245,7 @@ jobs:
     name: Verify checksums, Homebrew formula & publish GitHub Release
     needs: [resolve, build]
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     permissions:
       contents: write
     steps:
