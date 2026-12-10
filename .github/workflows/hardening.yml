@@ -3,9 +3,9 @@ name: Lattice Production Hardening
 on:
   pull_request:
     branches: [main]
-    types: [opened, edited, reopened, synchronize, ready_for_review]
+    types: [opened, reopened, synchronize, ready_for_review]
   push:
-    branches: [main, integration]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -13,7 +13,7 @@ permissions:
 
 concurrency:
   group: hardening-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -22,6 +22,7 @@ jobs:
   origin:
     name: Verify Promotion Origin (integration or hotfix -> main)
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/github-script@v7
         with:
@@ -44,6 +45,7 @@ jobs:
   contracts:
     name: Contracts, Version & Context Invariants
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -93,6 +95,7 @@ jobs:
   linux:
     name: Linux Release Hardening
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     env:
       RUSTFLAGS: -D warnings
     steps:
@@ -107,7 +110,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for feat in lang-rust docs-md corpus-scip corpus-manifests corpus-git; do
+          for feat in lang-rust lang-html lang-css docs-md corpus-scip corpus-manifests corpus-git ast-core plugin-subprocess lang-rust,lang-python,lang-js-ts,docs-md lang-rust,lang-python,lang-js-ts,lang-html,lang-css,docs-md; do
             cargo test -p lattice-extract --locked --no-default-features --features "$feat"
           done
       - name: Build release binary and run dogfood + CLI smoke checks
@@ -126,6 +129,7 @@ jobs:
   macos:
     name: macOS Release Hardening
     runs-on: macos-latest
+    timeout-minutes: 25
     env:
       RUSTFLAGS: -D warnings
     steps:
@@ -148,6 +152,7 @@ jobs:
   windows:
     name: Windows Release Hardening
     runs-on: windows-latest
+    timeout-minutes: 25
     env:
       RUSTFLAGS: -D warnings
     steps:
@@ -172,6 +177,7 @@ jobs:
     if: always()
     needs: [origin, contracts, linux, macos, windows]
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     permissions:
       contents: write
       pull-requests: write

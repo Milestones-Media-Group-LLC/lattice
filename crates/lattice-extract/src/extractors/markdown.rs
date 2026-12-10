@@ -53,52 +53,86 @@ impl FileExtractor for MarkdownExtractor {
         let mut edges = Vec::new();
         let mut pending_refs = Vec::new();
 
-        let mut in_fence = false;
+        let mut fence: Option<(u8, usize)> = None;
+        let mut parents: Vec<(u8, String)> = vec![(0, doc_id.clone())];
         let mut current_owner = doc_id.clone();
         let parent_dir = Path::new(&norm).parent().unwrap_or_else(|| Path::new(""));
 
         for (idx, line) in source.lines().enumerate() {
             let line_no = idx + 1;
-            let trimmed = line.trim_start();
-            if trimmed.starts_with("```") {
-                in_fence = !in_fence;
+            let s = line.trim_start_matches(' ');
+            if line.len() - s.len() > 3 {
+                if fence.is_none() {
+                    for link in extract_relative_md_links(line) {
+                        let resolved = normalize_relative_join(parent_dir, &link);
+                        if !resolved.is_empty() {
+                            pending_refs.push(PendingRef {
+                                from_id: current_owner.clone(),
+                                target_name: resolved,
+                                relation: EdgeKind::Documents,
+                                source_file: norm.clone(),
+                                line: line_no,
+                            });
+                        }
+                    }
+                }
                 continue;
             }
-            if in_fence {
+            let bytes = s.as_bytes();
+            if let Some((marker, width)) = fence {
+                let count = bytes.iter().take_while(|&&c| c == marker).count();
+                if count >= width && bytes[count..].iter().all(u8::is_ascii_whitespace) {
+                    fence = None;
+                }
                 continue;
+            }
+            if let Some(marker) = bytes.first().copied().filter(|c| matches!(*c, b'`' | b'~')) {
+                let count = bytes.iter().take_while(|&&c| c == marker).count();
+                if count >= 3 && (marker == b'~' || !bytes[count..].contains(&b'`')) {
+                    fence = Some((marker, count));
+                    continue;
+                }
             }
 
-            // Headings (#, ##, ###)
-            if trimmed.starts_with('#') {
-                let level = trimmed.chars().take_while(|&c| c == '#').count();
-                if (1..=3).contains(&level) {
-                    let title = trimmed[level..].trim().trim_end_matches('#').trim();
-                    if !title.is_empty() {
-                        let h_id = symbol_node_id(&norm, None, title, line_no);
-                        nodes.push(Node {
-                            id: h_id.clone(),
-                            label: title.to_string(),
-                            kind: NodeKind::Heading,
-                            language: "markdown".to_string(),
-                            source_file: norm.clone(),
-                            line: line_no,
-                            end_line: None,
-                            community: None,
-                            signature: Some(format!("h{level}")),
-                            meta: BTreeMap::new(),
-                        });
-                        edges.push(Edge {
-                            source: doc_id.clone(),
-                            target: h_id.clone(),
-                            relation: EdgeKind::Contains,
-                            confidence: Confidence::Extracted,
-                            confidence_score: 1.0,
-                            source_file: norm.clone(),
-                            line: line_no,
-                            meta: BTreeMap::new(),
-                        });
-                        current_owner = h_id;
+            // CommonMark ATX headings (#..###### followed by whitespace or end-of-line)
+            let level = bytes.iter().take_while(|&&c| c == b'#').count();
+            if (1..=6).contains(&level)
+                && bytes.get(level).map_or(true, |b| b.is_ascii_whitespace())
+            {
+                let title = s[level..].trim().trim_end_matches('#').trim();
+                if !title.is_empty() {
+                    while parents.last().map_or(false, |(l, _)| *l >= level as u8) {
+                        parents.pop();
                     }
+                    let parent_id = parents
+                        .last()
+                        .map(|(_, id)| id.clone())
+                        .unwrap_or_else(|| doc_id.clone());
+                    let h_id = symbol_node_id(&norm, None, title, line_no);
+                    nodes.push(Node {
+                        id: h_id.clone(),
+                        label: title.to_string(),
+                        kind: NodeKind::Heading,
+                        language: "markdown".to_string(),
+                        source_file: norm.clone(),
+                        line: line_no,
+                        end_line: None,
+                        community: None,
+                        signature: Some(format!("h{level}")),
+                        meta: BTreeMap::new(),
+                    });
+                    edges.push(Edge {
+                        source: parent_id,
+                        target: h_id.clone(),
+                        relation: EdgeKind::Contains,
+                        confidence: Confidence::Extracted,
+                        confidence_score: 1.0,
+                        source_file: norm.clone(),
+                        line: line_no,
+                        meta: BTreeMap::new(),
+                    });
+                    parents.push((level as u8, h_id.clone()));
+                    current_owner = h_id;
                 }
             }
 

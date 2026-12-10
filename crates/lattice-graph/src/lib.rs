@@ -1,6 +1,9 @@
+#![forbid(unsafe_code)]
+
 pub mod clustering;
 pub mod diff;
 pub mod index;
+pub mod kernel;
 pub mod manifest_resolver;
 pub mod passes;
 pub mod pipeline;

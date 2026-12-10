@@ -1,6 +1,6 @@
 version: 1
 board_id: lattice
-last_updated: "2026-12-05"
+last_updated: "2026-12-07"
 states:
   - BACKLOG
   - READY
@@ -324,3 +324,113 @@ tasks:
         result: "pass (5/5 workflow YAMLs valid; 0 unsafe run interpolations; 7/7 hardening/main.json check names match; 220/220 links across 19 MD files; release_version 3/3 + verify; 3 YAML + 14 MD context check pass)"
     blockers: []
     next_action: "Open PR jlambright/ci/auto-promote-integration-to-main -> integration and verify Lattice CI passes."
+
+  - id: LAT-008
+    title: Add library graph kernel, bounded AST module, plugin-subprocess gate, and tree-sitter 0.27 bump for AgentKit convergence
+    status: DONE
+    owner: primary_agent
+    depends_on:
+      - LAT-007
+    scope:
+      - Cargo.toml
+      - Cargo.lock
+      - crates/lattice-core/src/lib.rs
+      - crates/lattice-graph/src/lib.rs
+      - crates/lattice-graph/src/kernel.rs
+      - crates/lattice-graph/src/kernel/strategy.rs
+      - crates/lattice-graph/tests/kernel.rs
+      - crates/lattice-extract/Cargo.toml
+      - crates/lattice-extract/src/lib.rs
+      - crates/lattice-extract/src/ast.rs
+      - crates/lattice-extract/src/extractors/mod.rs
+      - crates/lattice-extract/src/extractors/markdown.rs
+      - crates/lattice-extract/src/extractors/support.rs
+      - crates/lattice-extract/tests/ast.rs
+      - crates/lattice-extract/tests/process_isolation.rs
+      - .github/workflows/ci.yml
+      - .github/workflows/hardening.yml
+      - .context/contracts/registry.yaml
+      - .context/graph/knowledge_graph.yaml
+      - .context/system/platform-overview.md
+      - .context/kanban/board.yaml
+      - docs/extending-lattice.md
+    acceptance_criteria:
+      - "Dependency-free `lattice_graph::kernel` (`Graph<K, R>`, `Limits`, `GraphError`, `DependencyOrder`/`ShortestPath`/`ImpactSet`/`Neighbors`/`InducedView`) preserves AgentKit defaults (`4096`/`32768`) and ported graph fixtures"
+      - "Feature-gated `lattice_extract::ast` (`ast-core`) provides `Lang`, size-checked `parse`, iterative depth/visit-bounded `walk`, typed `AstError`, and `tree_sitter` re-export; `TsExtractCtx` enforces `MAX_AST_DEPTH` and `MarkdownExtractor` builds CommonMark ATX h1..h6 hierarchy"
+      - "`SubprocessExtractor` gated behind default-on `plugin-subprocess`; library profile (`--no-default-features --features lang-rust,lang-python,lang-js-ts,docs-md`) compiles zero `std::process` references (`tests/process_isolation.rs`)"
+      - "Workspace bumped to `tree-sitter` 0.27 (`std` only), `#![forbid(unsafe_code)]` enabled on `lattice-core`/`lattice-graph`/`lattice-extract`, and `task check` + feature-isolated tests pass"
+    verification:
+      - working_directory: "."
+        command: "task check"
+        result: "pass (cargo fmt --check + 120 workspace tests pass with -D warnings + verify-context 3 YAML/14 MD + dogfood)"
+      - working_directory: "."
+        command: "RUSTFLAGS=\"-D warnings\" cargo test -p lattice-extract --locked --no-default-features --features lang-rust,lang-python,lang-js-ts,docs-md"
+        result: "pass (8 unit + 15 ast + 2 process_isolation = 25 passed)"
+      - working_directory: "."
+        command: "RUSTFLAGS=\"-D warnings\" cargo test -p lattice-extract --locked --no-default-features --features ast-core && RUSTFLAGS=\"-D warnings\" cargo test -p lattice-extract --locked --no-default-features --features plugin-subprocess && RUSTFLAGS=\"-D warnings\" cargo test -p lattice-graph --locked"
+        result: "pass (ast-core 11 passed, plugin-subprocess 7 passed, lattice-graph 25 passed)"
+    blockers: []
+    next_action: "Open PR jlambright/feature/agentkit-library-kernel -> integration and pin resulting commit SHA in AgentKit."
+
+  - id: LAT-009
+    title: Delegate lattice-graph QueryEngine impact and shortest-path algorithms to lattice_graph::kernel
+    status: BACKLOG
+    owner: unassigned
+    depends_on:
+      - LAT-008
+    scope:
+      - crates/lattice-graph/src/query.rs
+      - crates/lattice-graph/src/kernel.rs
+    acceptance_criteria:
+      - "`QueryEngine` impact and shortest-path traversals delegate to `lattice_graph::kernel` (retiring duplicated traversal logic while preserving `ImpactReport` and undirected fallback semantics)"
+      - "`task check` passes with existing `QueryEngine` unit tests green"
+    verification: []
+    blockers: []
+    next_action: "Evaluate refactoring `crates/lattice-graph/src/query.rs` over `lattice_graph::kernel` once AgentKit convergence PRs land."
+
+  - id: LAT-010
+    title: Add native lang-html and lang-css extractors, web-asset resolution, and generic pure-Rust Bm25Index<K>
+    status: REVIEW
+    owner: primary_agent
+    depends_on:
+      - LAT-008
+    scope:
+      - Cargo.toml
+      - Cargo.lock
+      - crates/lattice-extract/Cargo.toml
+      - crates/lattice-extract/src/lib.rs
+      - crates/lattice-extract/src/ast.rs
+      - crates/lattice-extract/src/extractors/mod.rs
+      - crates/lattice-extract/src/extractors/support.rs
+      - crates/lattice-extract/src/extractors/html.rs
+      - crates/lattice-extract/src/extractors/css.rs
+      - crates/lattice-extract/tests/ast.rs
+      - crates/lattice-graph/src/resolvers.rs
+      - crates/lattice-graph/src/semantic.rs
+      - .github/workflows/ci.yml
+      - .github/workflows/hardening.yml
+      - .context/contracts/registry.yaml
+      - .context/graph/knowledge_graph.yaml
+      - .context/system/platform-overview.md
+      - .context/kanban/board.yaml
+      - docs/branding.md
+      - docs/designs/nano-service-architecture.md
+      - docs/extending-lattice.md
+    acceptance_criteria:
+      - "Feature-gated `lang-html` (`tree-sitter-html = 0.23`) and `lang-css` (`tree-sitter-css = 0.25`) extend `lattice_extract::ast::Lang`, register `HtmlExtractor` (`html`, `htm`, `svg`) and `CssExtractor` (`css`) in `ExtractorRegistry::default_builtin()` (`49` total services) with `#![forbid(unsafe_code)]`, bounded AST depth/visit enforcement, and zero `std::process` references"
+      - "`LangAwareResolver` resolves relative and root-relative HTML/CSS `<link>`/`<script>`/`@import` asset links cleanly while ignoring external/fragment URLs, and cross-file CSS `var(--token)` references link to `NodeKind::ConfigKey` definitions via `GraphPipeline`"
+      - "Generic deterministic pure-Rust `Bm25Index<K>` (`Bm25Doc`, `Bm25Field`, `Bm25Hit`, `Bm25Params`) extracted in `lattice_graph::semantic` with `SemanticIndex` delegating to `Bm25Index<usize>` cleanly"
+      - "Benign and adversarial depth/visit-cap fixtures pass for `lang-html` and `lang-css`, all 11 CI feature-matrix profiles pass under `--locked -D warnings`, `INV-04` isolation passes, and self-graph dogfood builds cleanly with zero SVG extractor diagnostics"
+    verification:
+      - working_directory: "."
+        command: "cargo fmt --all -- --check && RUSTFLAGS=\"-D warnings\" cargo test --workspace --locked"
+        result: "pass (all 7 workspace crates pass with -D warnings: app 22, core 6, extract 58 [33 unit + 24 ast + 1 process_isolation], graph 28 [21 unit + 7 kernel], mcp 7, report 10, cli 1)"
+      - working_directory: "."
+        command: "RUSTFLAGS=\"-D warnings\" cargo test -p lattice-extract --locked --no-default-features --features <11 CI matrix combinations>"
+        result: "pass (lang-rust: 19, lang-html: 16, lang-css: 15, docs-md: 9, corpus-scip: 14, corpus-manifests: 13, corpus-git: 10, ast-core: 11, plugin-subprocess: 7, library-profile-4: 25, library-profile-6: 34)"
+      - working_directory: "."
+        command: "./bin/lattice verify-context --root . && ./bin/lattice build . --out .lattice --html --format json,markdown,html,obsidian,graphml,cypher,mermaid"
+        result: "pass (49 services; 3 YAML + 14 MD passed; dogfood 106 files -> 1439 nodes, 4085 edges, 145 communities, 32 SVG nodes, 0 diagnostics)"
+    blockers: []
+    next_action: "Open PR antigravity/feature/lat-010-html-css-and-bm25 -> integration and monitor Lattice CI checks."
+

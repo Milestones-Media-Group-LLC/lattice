@@ -1,14 +1,12 @@
 name: RC Auto-Tag & Microrelease
 
+# Automatic trigger paused until the layered-pipeline flow is proven; manual dispatch only.
 on:
-  workflow_run:
-    workflows: ["Lattice Production Hardening"]
-    types: [completed]
-    branches: [main]
-
+  workflow_dispatch:
 permissions:
   contents: write
   actions: write
+  packages: read
 
 concurrency:
   group: rc-autotag
@@ -18,28 +16,42 @@ jobs:
   tag:
     name: Tag release candidate & dispatch binary release
     if: >-
-      github.event.workflow_run.conclusion == 'success' &&
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.head_branch == 'main' &&
-      github.event.workflow_run.head_repository.full_name == github.repository
+      github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container:
+      image: ghcr.io/milestones-media-group-llc/gitops/ci-gitops:integration
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GHCR_TOKEN || secrets.GITHUB_TOKEN }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           fetch-depth: 0
+
       - id: tag
+        name: Compute and push RC tag
         env:
-          SHA: ${{ github.event.workflow_run.head_sha }}
+          TARGET_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
         run: |
           set -euo pipefail
           git fetch origin main --tags --force
-          if [[ "$SHA" != "$(git rev-parse origin/main)" ]]; then
-            echo "Commit $SHA is behind origin/main; skipping stale RC auto-tag."
+          if [[ "$TARGET_SHA" != "$(git rev-parse origin/main)" ]]; then
+            echo "Commit $TARGET_SHA is behind origin/main; skipping stale RC auto-tag."
+            echo "tag=" >> "$GITHUB_OUTPUT"
+            echo "created=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
-          kv_out="$(python3 scripts/release_version.py next-rc --sha "$SHA" --format kv)"
+          kv_out="$(mmg-release-tagger next-rc --root . --mode version-file --sha "$TARGET_SHA" --format kv)"
           tag=""
           existing="false"
           while IFS='=' read -r k v; do
@@ -49,48 +61,52 @@ jobs:
             esac
           done <<<"$kv_out"
 
-          if [[ -z "$tag" ]]; then
-            echo "Commit $SHA already has a stable release tag; skipping."
-            exit 0
-          fi
-
-          if [[ "$existing" != "true" ]]; then
-            git config user.name 'github-actions[bot]'
-            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-            git tag -a "$tag" -m "Release candidate $tag" "$SHA"
+          created="false"
+          if [[ -n "$tag" ]] && [[ "$existing" != "true" ]]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -a "$tag" -m "Release candidate $tag" "$TARGET_SHA"
             git push origin "refs/tags/$tag"
+            created="true"
+            echo "Tagged $TARGET_SHA as $tag"
+          elif [[ -n "$tag" ]]; then
+            echo "RC tag $tag already exists on $TARGET_SHA"
           else
-            echo "Reusing existing RC tag $tag on $SHA."
+            echo "No RC tag required."
           fi
 
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "existing=$existing" >> "$GITHUB_OUTPUT"
+          echo "created=$created" >> "$GITHUB_OUTPUT"
 
+      - name: Write release candidate summary
+        if: steps.tag.outputs.tag != ''
+        env:
+          RELEASE_TAG: ${{ steps.tag.outputs.tag }}
+          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: |
           {
             echo "### Lattice Microrelease Candidate Tagged"
             echo ""
-            echo "- **RC Tag:** \`$tag\`"
+            echo "- **RC Tag:** \`$RELEASE_TAG\`"
             echo "- **Commit:** \`$SHA\`"
             echo "- **Next Step:** Dispatched \`release.yml\` on \`main\` to build 5-platform binaries and publish GitHub Release assets."
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Dispatch binary release pipeline
-        if: steps.tag.outputs.tag != '' && steps.tag.outputs.existing != 'true'
-        uses: actions/github-script@v7
+        if: steps.tag.outputs.tag != '' && steps.tag.outputs.created == 'true'
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ steps.tag.outputs.tag }}
           AUTO_PROMOTE: ${{ vars.LATTICE_AUTO_PROMOTE == 'true' && 'true' || 'false' }}
-        with:
-          script: |
-            const promote = process.env.AUTO_PROMOTE === 'true' ? 'true' : 'false';
-            await github.rest.actions.createWorkflowDispatch({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              workflow_id: 'release.yml',
-              ref: 'main',
-              inputs: {
-                rc_tag: process.env.RELEASE_TAG,
-                promote
-              }
-            });
-            core.info(`Dispatched release.yml for ${process.env.RELEASE_TAG} (promote=${promote})`);
+        run: |
+          set -euo pipefail
+          promote="false"
+          if [[ "$AUTO_PROMOTE" == "true" ]]; then
+            promote="true"
+          fi
+          gh api "repos/${REPO}/actions/workflows/release.yml/dispatches" \
+            -f ref=main \
+            -f "inputs[rc_tag]=${RELEASE_TAG}" \
+            -f "inputs[promote]=${promote}"
+          echo "Dispatched release.yml for ${RELEASE_TAG} (promote=${promote})"

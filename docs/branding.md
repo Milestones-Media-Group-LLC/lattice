@@ -9,7 +9,7 @@
 
 ## 1. Brand Essence
 
-**Lattice** turns complex polyglot repositories into deterministic, provenance-verified architectural knowledge graphs—compiled into a single zero-Python Rust binary (`L0`–`L3`, 47 registered nano-services) for both human engineers and autonomous AI agents.
+**Lattice** turns complex polyglot repositories into deterministic, provenance-verified architectural knowledge graphs—compiled into a single zero-Python Rust binary (`L0`–`L3`, 49 registered nano-services) for both human engineers and autonomous AI agents.
 
 Our visual and verbal identity reflects four engineering commitments:
 
@@ -25,7 +25,7 @@ Our visual and verbal identity reflects four engineering commitments:
 Lattice speaks like a senior staff systems engineer giving a crisp architectural briefing:
 
 - **Direct:** Lead with what the tool computes and guarantees, never marketing superlatives.
-- **Engineering-First:** Cite concrete primitives (`tree-sitter`, `petgraph`, Louvain communities, BM25, SCIP, JSON-RPC 2.0) and real metrics (`7` compiled grammars, `47` nano-services, `19` MCP tools, `17` CLI commands, `7` export formats).
+- **Engineering-First:** Cite concrete primitives (`tree-sitter`, `petgraph`, Louvain communities, BM25, SCIP, JSON-RPC 2.0) and real metrics (`9` compiled grammars, `49` nano-services, `19` MCP tools, `17` CLI commands, `7` export formats).
 - **Calm Precision:** Communicate blast radius, import cycles, and epistemic uncertainty clearly without alarmist jargon.
 - **Evidence-Backed:** Anchor claims in repository artifacts, invariants (`INV-01..INV-08`), and exact symbol/line paths.
 
@@ -141,8 +141,8 @@ All official brand assets live in [`docs/assets/`](assets/) and are self-contain
 
 When updating diagrams or promotional copy, verify counts against the workspace rather than hardcoding stale figures:
 
-- **Compiled Language Grammars:** 7 native `tree-sitter` grammars (`lang-rust`, `lang-dart`, `lang-go`, `lang-python`, `lang-js-ts`, `lang-proto`) plus Markdown/YAML/JSON and binary SCIP / manifest / git corpus extractors
-- **Registered Nano-Services:** 47 nano-services across `L0`–`L3` (`lattice services`)
+- **Compiled Language Grammars:** 9 native `tree-sitter` grammars (`lang-rust`, `lang-dart`, `lang-go`, `lang-python`, `lang-js-ts`, `lang-proto`, `lang-html`, `lang-css`) plus Markdown/YAML/JSON and binary SCIP / manifest / git corpus extractors
+- **Registered Nano-Services:** 49 nano-services across `L0`–`L3` (`lattice services`)
 - **MCP Surface:** 19 typed tools across 9 `McpToolModule`s over `stdio` and pure-std `HTTP/SSE`
 - **CLI & Export Surface:** 17 CLI subcommands and 7 export formats (`json`, `markdown`, `html`, `obsidian`, `graphml`, `cypher`, `mermaid`)
 - **Dogfood Reference Snapshot (Explorer Preview):** `Files: 76 · Nodes: 1,035 · Edges: 3,053 · Communities: 97`
