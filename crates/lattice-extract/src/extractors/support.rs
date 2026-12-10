@@ -11,6 +11,8 @@ pub struct TsExtractCtx<'a> {
     language: String,
     rel_path: String,
     source: &'a [u8],
+    depth: usize,
+    depth_exceeded: bool,
     pub nodes: Vec<Node>,
     pub edges: Vec<Edge>,
     pub pending_refs: Vec<PendingRef>,
@@ -92,10 +94,19 @@ impl<'a> TsExtractCtx<'a> {
         scope: Option<&str>,
         visit: fn(&mut TsExtractCtx<'_>, TsNode<'_>, &str, Option<&str>),
     ) {
+        if self.depth_exceeded || self.depth >= crate::ast::MAX_AST_DEPTH {
+            self.depth_exceeded = true;
+            return;
+        }
+        self.depth += 1;
         let mut cursor = node.walk();
         for child in node.children(&mut cursor) {
+            if self.depth_exceeded {
+                break;
+            }
             visit(self, child, owner_id, scope);
         }
+        self.depth = self.depth.saturating_sub(1);
     }
 }
 
@@ -131,6 +142,8 @@ pub fn run_ts_extractor(
         language: language_name.to_string(),
         rel_path: norm.clone(),
         source: source.as_bytes(),
+        depth: 0,
+        depth_exceeded: false,
         nodes: vec![Node {
             id: file_id.clone(),
             label: file_label,
@@ -148,6 +161,14 @@ pub fn run_ts_extractor(
     };
 
     visit(&mut ctx, tree.root_node(), &file_id, None);
+
+    if ctx.depth_exceeded {
+        return Err(anyhow!(
+            "AST depth limit ({}) exceeded in {}",
+            crate::ast::MAX_AST_DEPTH,
+            input.rel_path
+        ));
+    }
 
     Ok(FileExtraction {
         source_file: norm,
@@ -240,4 +261,68 @@ pub fn is_noise_callee(name: &str) -> bool {
             | "append"
             | "join"
     )
+}
+
+#[cfg(any(feature = "lang-html", feature = "lang-css"))]
+pub(crate) fn clean_local_web_ref(raw: &str) -> Option<String> {
+    let trimmed = raw
+        .trim()
+        .trim_matches(|c| c == '"' || c == '\'' || c == ';')
+        .trim();
+    if trimmed.is_empty() || trimmed.starts_with('#') || trimmed.starts_with("//") {
+        return None;
+    }
+    for prefix in [
+        "http:",
+        "https:",
+        "data:",
+        "mailto:",
+        "tel:",
+        "javascript:",
+        "blob:",
+        "about:",
+    ] {
+        if trimmed.len() >= prefix.len()
+            && trimmed.as_bytes()[..prefix.len()].eq_ignore_ascii_case(prefix.as_bytes())
+        {
+            return None;
+        }
+    }
+    let no_frag = trimmed.split('#').next().unwrap_or(trimmed);
+    let no_query = no_frag.split('?').next().unwrap_or(no_frag).trim();
+    if no_query.is_empty() {
+        None
+    } else {
+        Some(no_query.to_string())
+    }
+}
+
+#[cfg(any(feature = "lang-html", feature = "lang-css"))]
+pub(crate) fn collapse_whitespace_truncated(raw: &str, max_chars: usize) -> String {
+    let mut out = String::new();
+    let mut count = 0usize;
+    let mut in_ws = true;
+    for ch in raw.chars() {
+        if ch.is_whitespace() {
+            if !in_ws {
+                if count + 1 >= max_chars {
+                    break;
+                }
+                out.push(' ');
+                count += 1;
+                in_ws = true;
+            }
+        } else {
+            if count >= max_chars {
+                break;
+            }
+            out.push(ch);
+            count += 1;
+            in_ws = false;
+        }
+    }
+    while out.ends_with(' ') {
+        out.pop();
+    }
+    out
 }

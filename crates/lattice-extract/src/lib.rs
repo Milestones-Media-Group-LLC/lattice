@@ -1,4 +1,11 @@
+#![forbid(unsafe_code)]
+
+#[cfg(feature = "ast-core")]
+pub mod ast;
 pub mod extractors;
+
+#[cfg(feature = "ast-core")]
+pub use ast::tree_sitter;
 
 #[cfg(feature = "corpus-git")]
 pub use extractors::git::{GitHistoryConfig, GitHistoryCorpusExtractor};
@@ -84,6 +91,12 @@ impl ExtractorRegistry {
         #[cfg(feature = "lang-proto")]
         reg.register_file(Arc::new(extractors::proto::ProtoExtractor))
             .expect("valid built-in ProtoExtractor");
+        #[cfg(feature = "lang-html")]
+        reg.register_file(Arc::new(extractors::html::HtmlExtractor))
+            .expect("valid built-in HtmlExtractor");
+        #[cfg(feature = "lang-css")]
+        reg.register_file(Arc::new(extractors::css::CssExtractor))
+            .expect("valid built-in CssExtractor");
         #[cfg(feature = "docs-md")]
         reg.register_file(Arc::new(extractors::markdown::MarkdownExtractor))
             .expect("valid built-in MarkdownExtractor");
@@ -738,6 +751,64 @@ mod tests {
         assert_eq!(corpus.extractions[0].pending_refs.len(), 1);
     }
 
+    #[cfg(feature = "docs-md")]
+    #[test]
+    fn markdown_extractor_builds_atx_hierarchy_and_honors_fences() {
+        let ext = extractors::markdown::MarkdownExtractor;
+        let md = "\
+# Top A
+## Child B
+```rust
+# Fake backtick heading
+```
+~~~~markdown
+## Fake tilde heading
+~~~
+### Still fenced tilde
+~~~~
+### Deep C
+#### Level4
+###### Level6
+    # Indented four spaces ignored
+#nospace ignored
+# Sibling D
+";
+        let input = FileInput {
+            rel_path: "DOC.md",
+            content_hash: "h",
+            bytes: md.as_bytes(),
+        };
+        let parsed = ext.extract(&input).unwrap();
+        let headings: Vec<(&str, &str, &str)> = parsed
+            .nodes
+            .iter()
+            .filter(|n| n.kind == NodeKind::Heading)
+            .map(|n| {
+                let parent = parsed
+                    .edges
+                    .iter()
+                    .find(|e| e.target == n.id && e.relation == EdgeKind::Contains)
+                    .map(|e| e.source.as_str())
+                    .unwrap();
+                (n.label.as_str(), n.signature.as_deref().unwrap(), parent)
+            })
+            .collect();
+
+        assert_eq!(headings.len(), 6, "headings: {headings:?}");
+        let doc_id = "file:DOC.md";
+        let top_a = &parsed.nodes[1].id;
+        let child_b = &parsed.nodes[2].id;
+        let deep_c = &parsed.nodes[3].id;
+        let level_4 = &parsed.nodes[4].id;
+
+        assert_eq!(headings[0], ("Top A", "h1", doc_id));
+        assert_eq!(headings[1], ("Child B", "h2", top_a.as_str()));
+        assert_eq!(headings[2], ("Deep C", "h3", child_b.as_str()));
+        assert_eq!(headings[3], ("Level4", "h4", deep_c.as_str()));
+        assert_eq!(headings[4], ("Level6", "h6", level_4.as_str()));
+        assert_eq!(headings[5], ("Sibling D", "h1", doc_id));
+    }
+
     #[cfg(feature = "docs-yaml")]
     #[test]
     fn yaml_extractor_errors_on_invalid_yaml_via_diagnostic() {
@@ -931,7 +1002,7 @@ mod tests {
         assert_eq!(corpus.diagnostics[0].service_id, "corpus.fail");
     }
 
-    #[cfg(unix)]
+    #[cfg(all(unix, feature = "plugin-subprocess"))]
     #[test]
     fn subprocess_extractor_roundtrip_and_provenance_check() {
         use crate::extractors::subprocess::SubprocessExtractor;

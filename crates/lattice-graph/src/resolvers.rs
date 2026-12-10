@@ -79,6 +79,8 @@ impl RefResolver for LangAwareResolver {
                 "python".to_string(),
                 "go".to_string(),
                 "proto".to_string(),
+                "html".to_string(),
+                "css".to_string(),
             ],
         }
     }
@@ -95,6 +97,7 @@ impl RefResolver for LangAwareResolver {
             "python" => resolve_python(pref, idx),
             "go" => resolve_go(pref, idx),
             "proto" => resolve_proto(pref, idx),
+            "html" | "css" => resolve_web_asset(pref, idx),
             _ => None,
         }?;
 
@@ -559,6 +562,54 @@ fn resolve_proto(pref: &PendingRef, idx: &GraphIndex) -> Option<ResolvedRef> {
     resolve_exact_or_suffix(idx, &resolved, 0.96, 0.85)
 }
 
+fn strip_url_query_fragment(raw: &str) -> &str {
+    let no_frag = raw.split('#').next().unwrap_or(raw);
+    no_frag.split('?').next().unwrap_or(no_frag).trim()
+}
+
+fn is_external_web_ref(target: &str) -> bool {
+    if target.is_empty() || target.starts_with('#') || target.starts_with("//") {
+        return true;
+    }
+    for prefix in [
+        "http:",
+        "https:",
+        "data:",
+        "mailto:",
+        "tel:",
+        "javascript:",
+        "blob:",
+        "about:",
+    ] {
+        if target.len() >= prefix.len()
+            && target.as_bytes()[..prefix.len()].eq_ignore_ascii_case(prefix.as_bytes())
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn resolve_web_asset(pref: &PendingRef, idx: &GraphIndex) -> Option<ResolvedRef> {
+    let raw = clean_import_target(&pref.target_name);
+    if is_external_web_ref(raw) {
+        return None;
+    }
+    let clean = strip_url_query_fragment(raw);
+    if clean.is_empty() {
+        return None;
+    }
+    if let Some(root_rel) = clean.strip_prefix('/') {
+        let trimmed = normalize_rel(root_rel);
+        if trimmed.is_empty() {
+            return None;
+        }
+        return resolve_exact_or_suffix(idx, &trimmed, 0.92, 0.85);
+    }
+    let resolved = resolve_relative_path(&pref.source_file, clean);
+    resolve_exact_or_suffix(idx, &resolved, 0.96, 0.85)
+}
+
 /// Resolves cross-repository references when `Node.meta["repo"]` or `repo:path`/`repo/path`
 /// federated prefixes exist.
 #[derive(Debug, Default, Clone, Copy)]
@@ -803,7 +854,7 @@ impl RefResolver for HeuristicResolver {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lattice_core::{file_node_id, symbol_node_id, FileExtraction, Node};
+    use lattice_core::{file_node_id, symbol_node_id, Edge, FileExtraction, Node};
     use serde_json::json;
     use std::collections::BTreeMap;
 
@@ -1073,5 +1124,180 @@ mod tests {
             .unwrap();
         assert_eq!(resolved.target_id, n_b.id);
         assert_eq!(resolved.resolver, "federated");
+    }
+
+    #[test]
+    fn lang_aware_resolver_handles_html_and_css_assets_and_var_pipeline() {
+        let token_node = Node {
+            id: symbol_node_id("web/styles/tokens.css", Some(":root"), "--surface-bg", 2),
+            label: "--surface-bg".to_string(),
+            kind: NodeKind::ConfigKey,
+            language: "css".to_string(),
+            source_file: "web/styles/tokens.css".to_string(),
+            line: 2,
+            end_line: Some(2),
+            community: None,
+            signature: Some("#0b1020".to_string()),
+            meta: BTreeMap::new(),
+        };
+        let rule_node = Node {
+            id: symbol_node_id("web/styles/app.css", None, ".card", 3),
+            label: ".card".to_string(),
+            kind: NodeKind::Class,
+            language: "css".to_string(),
+            source_file: "web/styles/app.css".to_string(),
+            line: 3,
+            end_line: Some(5),
+            community: None,
+            signature: None,
+            meta: BTreeMap::new(),
+        };
+
+        let html_ext = FileExtraction {
+            source_file: "web/index.html".to_string(),
+            language: "html".to_string(),
+            content_hash: "h1".to_string(),
+            extractor_id: "extractor.ast.html".to_string(),
+            extractor_version: "0.1.0".to_string(),
+            nodes: vec![file_node("web/index.html", "html")],
+            edges: vec![],
+            pending_refs: vec![
+                PendingRef {
+                    from_id: file_node_id("web/index.html"),
+                    target_name: "./styles/app.css?v=1#top".to_string(),
+                    relation: EdgeKind::Imports,
+                    source_file: "web/index.html".to_string(),
+                    line: 4,
+                },
+                PendingRef {
+                    from_id: file_node_id("web/index.html"),
+                    target_name: "../shared/main.js".to_string(),
+                    relation: EdgeKind::Imports,
+                    source_file: "web/index.html".to_string(),
+                    line: 8,
+                },
+                PendingRef {
+                    from_id: file_node_id("web/index.html"),
+                    target_name: "https://cdn.example.com/lib.js".to_string(),
+                    relation: EdgeKind::Imports,
+                    source_file: "web/index.html".to_string(),
+                    line: 9,
+                },
+            ],
+        };
+        let app_css_ext = FileExtraction {
+            source_file: "web/styles/app.css".to_string(),
+            language: "css".to_string(),
+            content_hash: "h2".to_string(),
+            extractor_id: "extractor.ast.css".to_string(),
+            extractor_version: "0.1.0".to_string(),
+            nodes: vec![file_node("web/styles/app.css", "css"), rule_node.clone()],
+            edges: vec![Edge {
+                source: file_node_id("web/styles/app.css"),
+                target: rule_node.id.clone(),
+                relation: EdgeKind::Contains,
+                confidence: Confidence::Extracted,
+                confidence_score: 1.0,
+                source_file: "web/styles/app.css".to_string(),
+                line: 3,
+                meta: BTreeMap::new(),
+            }],
+            pending_refs: vec![
+                PendingRef {
+                    from_id: file_node_id("web/styles/app.css"),
+                    target_name: "./tokens.css".to_string(),
+                    relation: EdgeKind::Imports,
+                    source_file: "web/styles/app.css".to_string(),
+                    line: 1,
+                },
+                PendingRef {
+                    from_id: rule_node.id.clone(),
+                    target_name: "--surface-bg".to_string(),
+                    relation: EdgeKind::References,
+                    source_file: "web/styles/app.css".to_string(),
+                    line: 4,
+                },
+            ],
+        };
+        let tokens_css_ext = FileExtraction {
+            source_file: "web/styles/tokens.css".to_string(),
+            language: "css".to_string(),
+            content_hash: "h3".to_string(),
+            extractor_id: "extractor.ast.css".to_string(),
+            extractor_version: "0.1.0".to_string(),
+            nodes: vec![
+                file_node("web/styles/tokens.css", "css"),
+                token_node.clone(),
+            ],
+            edges: vec![Edge {
+                source: file_node_id("web/styles/tokens.css"),
+                target: token_node.id.clone(),
+                relation: EdgeKind::Contains,
+                confidence: Confidence::Extracted,
+                confidence_score: 1.0,
+                source_file: "web/styles/tokens.css".to_string(),
+                line: 2,
+                meta: BTreeMap::new(),
+            }],
+            pending_refs: vec![],
+        };
+        let shared_js_ext = ext(
+            "shared/main.js",
+            "javascript",
+            vec![file_node("shared/main.js", "javascript")],
+        );
+
+        let extractions = vec![html_ext, app_css_ext, tokens_css_ext, shared_js_ext];
+        let idx = GraphIndex::build(&extractions);
+
+        let html_css = LangAwareResolver
+            .resolve(&extractions[0].pending_refs[0], &idx)
+            .unwrap();
+        assert_eq!(html_css.target_id, file_node_id("web/styles/app.css"));
+        assert_eq!(html_css.confidence, Confidence::Extracted);
+
+        let html_js = LangAwareResolver
+            .resolve(&extractions[0].pending_refs[1], &idx)
+            .unwrap();
+        assert_eq!(html_js.target_id, file_node_id("shared/main.js"));
+        assert_eq!(html_js.confidence, Confidence::Extracted);
+
+        assert!(LangAwareResolver
+            .resolve(&extractions[0].pending_refs[2], &idx)
+            .is_none());
+
+        let css_import = LangAwareResolver
+            .resolve(&extractions[1].pending_refs[0], &idx)
+            .unwrap();
+        assert_eq!(css_import.target_id, file_node_id("web/styles/tokens.css"));
+        assert_eq!(css_import.confidence, Confidence::Extracted);
+
+        // Root-relative path (`/shared/main.js`) resolves uniquely as well.
+        let root_rel = LangAwareResolver
+            .resolve(
+                &PendingRef {
+                    from_id: file_node_id("web/index.html"),
+                    target_name: "/shared/main.js".to_string(),
+                    relation: EdgeKind::Imports,
+                    source_file: "web/index.html".to_string(),
+                    line: 10,
+                },
+                &idx,
+            )
+            .unwrap();
+        assert_eq!(root_rel.target_id, file_node_id("shared/main.js"));
+
+        // Full GraphPipeline resolves CSS var(--surface-bg) reference across files.
+        let snap = crate::build_snapshot(".", &extractions);
+        assert!(snap.links.iter().any(|e| {
+            e.source == rule_node.id
+                && e.target == token_node.id
+                && e.relation == EdgeKind::References
+        }));
+        assert!(snap.links.iter().any(|e| {
+            e.source == file_node_id("web/index.html")
+                && e.target == file_node_id("web/styles/app.css")
+                && e.relation == EdgeKind::Imports
+        }));
     }
 }

@@ -1,10 +1,14 @@
 #[cfg(feature = "ast-core")]
 pub mod support;
 
+#[cfg(feature = "lang-css")]
+pub mod css;
 #[cfg(feature = "lang-dart")]
 pub mod dart;
 #[cfg(feature = "lang-go")]
 pub mod go;
+#[cfg(feature = "lang-html")]
+pub mod html;
 #[cfg(feature = "lang-js-ts")]
 pub mod js_ts;
 #[cfg(feature = "lang-proto")]
@@ -28,6 +32,7 @@ pub mod manifest;
 #[cfg(feature = "corpus-scip")]
 pub mod scip;
 
+#[cfg(feature = "plugin-subprocess")]
 pub mod subprocess;
 
 use std::path::Path;
