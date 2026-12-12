@@ -3,7 +3,7 @@ name: Lattice CI
 on:
   pull_request:
     branches: [integration]
-    types: [opened, edited, reopened, synchronize, ready_for_review]
+    types: [opened, reopened, synchronize, ready_for_review]
   push:
     branches: [integration]
   workflow_dispatch:
@@ -14,12 +14,19 @@ concurrency:
 
 permissions:
   contents: read
+  pull-requests: read
   packages: read
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  tree:
+    uses: Milestones-Media-Group-LLC/gitops/.github/workflows/brick-tree-gate.yml@integration
+    with:
+      name: lattice-ci-heavy
+      enabled: ${{ vars.LAYERED_CI == 'true' }}
+
   fmt:
     name: Format (cargo fmt)
     runs-on: ubuntu-latest
@@ -49,6 +56,8 @@ jobs:
 
   features:
     name: lattice-extract feature isolation (${{ matrix.feature }})
+    needs: tree
+    if: needs.tree.outputs.hit != 'true' && (github.event_name != 'pull_request' || needs.tree.outputs.code == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -179,7 +188,7 @@ jobs:
   gate:
     name: All Quality Gates Passed
     if: always()
-    needs: [fmt, test, features, isolation, version_and_tooling, dogfood]
+    needs: [tree, fmt, test, features, isolation, version_and_tooling, dogfood]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     container:
@@ -194,4 +203,18 @@ jobs:
       - name: Require all Tier 1 CI jobs to succeed
         env:
           GATE_RESULTS: ${{ toJSON(needs) }}
-        run: mmg-ci-gate --no-allow-skipped
+        run: mmg-ci-gate
+
+  record:
+    needs: [tree, gate]
+    if: >-
+      vars.LAYERED_CI == 'true' && needs.tree.outputs.hit != 'true' &&
+      needs.gate.result == 'success' &&
+      (github.event_name == 'push' ||
+       (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
+    permissions:
+      contents: write
+    uses: Milestones-Media-Group-LLC/gitops/.github/workflows/brick-tree-gate-record.yml@integration
+    with:
+      name: lattice-ci-heavy
+      enabled: ${{ vars.LAYERED_CI == 'true' }}
