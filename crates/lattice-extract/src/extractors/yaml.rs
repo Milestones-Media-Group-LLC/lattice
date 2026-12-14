@@ -35,7 +35,7 @@ impl FileExtractor for YamlExtractor {
         let source = std::str::from_utf8(input.bytes)
             .with_context(|| format!("non-UTF-8 YAML file {}", input.rel_path))?;
 
-        let parsed: serde_yaml::Value = serde_yaml::from_str(source)
+        let parsed: serde_yaml_ng::Value = serde_yaml_ng::from_str(source)
             .with_context(|| format!("invalid YAML in {}", input.rel_path))?;
 
         let norm = normalize_rel(input.rel_path);
@@ -55,7 +55,7 @@ impl FileExtractor for YamlExtractor {
         let mut edges = Vec::new();
         let mut pending_refs = Vec::new();
 
-        if let serde_yaml::Value::Mapping(map) = parsed {
+        if let serde_yaml_ng::Value::Mapping(map) = parsed {
             for (i, (k, v)) in map.iter().enumerate() {
                 if let Some(key_str) = k.as_str() {
                     let k_id = symbol_node_id(&norm, None, key_str, i + 1);
@@ -100,7 +100,7 @@ impl FileExtractor for YamlExtractor {
 }
 
 fn collect_yaml_path_refs(
-    value: &serde_yaml::Value,
+    value: &serde_yaml_ng::Value,
     from_id: &str,
     source_file: &str,
     out: &mut Vec<PendingRef>,
@@ -119,15 +119,15 @@ fn collect_yaml_path_refs(
     });
 }
 
-fn collect_yaml_strings(value: &serde_yaml::Value, f: &mut impl FnMut(&str)) {
+fn collect_yaml_strings(value: &serde_yaml_ng::Value, f: &mut impl FnMut(&str)) {
     match value {
-        serde_yaml::Value::String(s) => f(s),
-        serde_yaml::Value::Sequence(seq) => {
+        serde_yaml_ng::Value::String(s) => f(s),
+        serde_yaml_ng::Value::Sequence(seq) => {
             for item in seq {
                 collect_yaml_strings(item, f);
             }
         }
-        serde_yaml::Value::Mapping(map) => {
+        serde_yaml_ng::Value::Mapping(map) => {
             for (_, v) in map {
                 collect_yaml_strings(v, f);
             }
