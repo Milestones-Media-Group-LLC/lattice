@@ -41,6 +41,7 @@ impl ScipLanguage {
         }
     }
 
+    #[allow(clippy::should_implement_trait)]
     pub fn from_str(s: &str) -> Result<Self> {
         match s.trim().to_ascii_lowercase().as_str() {
             "rust" | "rs" => Ok(Self::Rust),
@@ -544,6 +545,7 @@ mod tests {
     use tempfile::tempdir;
 
     /// Minimal test-only `scip.Index` protobuf encoder matching official `scip.proto` tags.
+    #[allow(clippy::type_complexity)]
     fn encode_test_scip_index(docs: &[(&str, &str, &[(&str, i32, i32, i32)])]) -> Vec<u8> {
         fn put_varint(out: &mut Vec<u8>, mut v: u64) {
             while v >= 0x80 {

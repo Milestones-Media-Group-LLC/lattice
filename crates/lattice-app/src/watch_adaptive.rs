@@ -83,6 +83,7 @@ impl AdaptiveDirTreeBackend {
         Self::default()
     }
 
+    #[allow(clippy::type_complexity)]
     fn try_cached_scan(&self, root: &Path) -> Option<(BTreeMap<String, (u64, u128)>, ScanMetrics)> {
         if !self.initialized || self.dir_mtimes.is_empty() || !self.dir_mtimes.contains_key(root) {
             return None;
