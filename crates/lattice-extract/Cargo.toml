@@ -13,7 +13,7 @@ lang-python = ["ast-core", "dep:tree-sitter-python"]
 lang-js-ts = ["ast-core", "dep:tree-sitter-typescript", "dep:tree-sitter-javascript"]
 lang-proto = ["ast-core", "dep:tree-sitter-proto"]
 docs-md = []
-docs-yaml = ["dep:serde_yaml"]
+docs-yaml = ["dep:serde_yaml_ng"]
 docs-json = []
 corpus-scip = []
 corpus-manifests = []
@@ -39,7 +39,7 @@ ignore.workspace = true
 lattice-core.workspace = true
 rayon.workspace = true
 serde_json.workspace = true
-serde_yaml = { workspace = true, optional = true }
+serde_yaml_ng = { workspace = true, optional = true }
 tree-sitter = { workspace = true, optional = true }
 tree-sitter-dart = { workspace = true, optional = true }
 tree-sitter-go = { workspace = true, optional = true }
