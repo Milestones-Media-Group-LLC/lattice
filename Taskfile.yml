@@ -33,6 +33,12 @@ tasks:
     cmds:
       - cargo fmt --all -- --check
 
+  fmt:fix:
+    desc: Format Rust code across the workspace in place
+    dir: "{{.LATTICE_ROOT}}"
+    cmds:
+      - cargo fmt --all
+
   verify:context:
     desc: Validate .context/ YAML files, repository path references, and Markdown links
     deps: [build]
