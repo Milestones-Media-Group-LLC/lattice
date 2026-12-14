@@ -643,6 +643,7 @@ mod tests {
     }
 
     /// Minimal protobuf writer for an `index.scip` (official field numbers) used only in tests.
+    #[allow(clippy::type_complexity)]
     fn scip_bytes(docs: &[(&str, &[(i32, &str, i32)])]) -> Vec<u8> {
         fn varint(mut v: u64, out: &mut Vec<u8>) {
             while v >= 0x80 {
