@@ -739,7 +739,7 @@ impl McpToolModule for SemanticToolsModule {
             language: opt_str(args, "language").map(str::to_string),
             kind: parse_node_kind_opt(opt_str(args, "kind"))?,
         };
-        let hits = self.app.search_semantic(&graph_path, &query, &opts)?;
+        let hits = self.app.search_semantic(&graph_path, query, &opts)?;
         Ok(json!({ "hits": hits }))
     }
 }
