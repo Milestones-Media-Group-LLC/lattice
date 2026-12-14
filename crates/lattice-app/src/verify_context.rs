@@ -1,6 +1,6 @@
 use anyhow::{Context, Result};
 use lattice_core::VerifyContextReport;
-use serde_yaml::Value;
+use serde_yaml_ng::Value;
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -28,7 +28,7 @@ pub fn run_verify_context(root: &Path) -> Result<VerifyContextReport> {
                 continue;
             }
         };
-        let parsed: Value = match serde_yaml::from_str(&raw) {
+        let parsed: Value = match serde_yaml_ng::from_str(&raw) {
             Ok(v) => v,
             Err(e) => {
                 errors.push(format!("{rel}: invalid YAML: {e}"));
