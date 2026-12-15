@@ -3,10 +3,10 @@ name: RC Auto-Tag & Microrelease
 # Automatic trigger paused until the layered-pipeline flow is proven; manual dispatch only.
 on:
   workflow_dispatch:
+
 permissions:
   contents: write
   actions: write
-  packages: read
 
 concurrency:
   group: rc-autotag
@@ -23,14 +23,6 @@ jobs:
       github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    container:
-      image: ghcr.io/milestones-media-group-llc/gitops/ci-gitops:sha-c2488b8
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.GHCR_TOKEN || secrets.GITHUB_TOKEN }}
-    defaults:
-      run:
-        shell: bash
     steps:
       - uses: actions/checkout@v4
         with:
@@ -39,44 +31,13 @@ jobs:
 
       - id: tag
         name: Compute and push RC tag
-        env:
-          TARGET_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
-        run: |
-          set -euo pipefail
-          git fetch origin main --tags --force
-          if [[ "$TARGET_SHA" != "$(git rev-parse origin/main)" ]]; then
-            echo "Commit $TARGET_SHA is behind origin/main; skipping stale RC auto-tag."
-            echo "tag=" >> "$GITHUB_OUTPUT"
-            echo "created=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          kv_out="$(mmg-release-tagger next-rc --root . --mode version-file --sha "$TARGET_SHA" --format kv)"
-          tag=""
-          existing="false"
-          while IFS='=' read -r k v; do
-            case "$k" in
-              tag) tag="$v" ;;
-              existing) existing="$v" ;;
-            esac
-          done <<<"$kv_out"
-
-          created="false"
-          if [[ -n "$tag" ]] && [[ "$existing" != "true" ]]; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git tag -a "$tag" -m "Release candidate $tag" "$TARGET_SHA"
-            git push origin "refs/tags/$tag"
-            created="true"
-            echo "Tagged $TARGET_SHA as $tag"
-          elif [[ -n "$tag" ]]; then
-            echo "RC tag $tag already exists on $TARGET_SHA"
-          else
-            echo "No RC tag required."
-          fi
-
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "created=$created" >> "$GITHUB_OUTPUT"
+        uses: Milestones-Media-Group-LLC/gitops-public/actions/rc-autotag@b244152e4d4d0436af8060c956c6c5e6fa2186c5
+        with:
+          root: "."
+          mode: "version-file"
+          sha: ${{ github.event.workflow_run.head_sha || github.sha }}
+          push_tag: "true"
+          verify_main_tip: "true"
 
       - name: Write release candidate summary
         if: steps.tag.outputs.tag != ''
