@@ -22,7 +22,7 @@ env:
 
 jobs:
   tree:
-    uses: Milestones-Media-Group-LLC/gitops/.github/workflows/brick-tree-gate.yml@integration
+    uses: Milestones-Media-Group-LLC/gitops/.github/workflows/brick-tree-gate.yml@c2488b83364c90fdd64f4b338e67bb9dfe3e8ad2
     with:
       name: lattice-ci-heavy
       enabled: ${{ vars.LAYERED_CI == 'true' }}
@@ -192,7 +192,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     container:
-      image: ghcr.io/milestones-media-group-llc/gitops/ci-gitops:integration
+      image: ghcr.io/milestones-media-group-llc/gitops/ci-gitops:sha-c2488b8
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GHCR_TOKEN || secrets.GITHUB_TOKEN }}
@@ -214,7 +214,7 @@ jobs:
        (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
     permissions:
       contents: write
-    uses: Milestones-Media-Group-LLC/gitops/.github/workflows/brick-tree-gate-record.yml@integration
+    uses: Milestones-Media-Group-LLC/gitops/.github/workflows/brick-tree-gate-record.yml@c2488b83364c90fdd64f4b338e67bb9dfe3e8ad2
     with:
       name: lattice-ci-heavy
       enabled: ${{ vars.LAYERED_CI == 'true' }}
