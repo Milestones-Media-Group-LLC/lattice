@@ -15,14 +15,13 @@ concurrency:
 permissions:
   contents: read
   pull-requests: read
-  packages: read
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
   tree:
-    uses: Milestones-Media-Group-LLC/gitops/.github/workflows/brick-tree-gate.yml@c2488b83364c90fdd64f4b338e67bb9dfe3e8ad2
+    uses: Milestones-Media-Group-LLC/gitops-public/.github/workflows/brick-tree-gate.yml@b244152e4d4d0436af8060c956c6c5e6fa2186c5
     with:
       name: lattice-ci-heavy
       enabled: ${{ vars.LAYERED_CI == 'true' }}
@@ -190,20 +189,16 @@ jobs:
     if: always()
     needs: [tree, fmt, test, features, isolation, version_and_tooling, dogfood]
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    container:
-      image: ghcr.io/milestones-media-group-llc/gitops/ci-gitops:sha-c2488b8
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.GHCR_TOKEN || secrets.GITHUB_TOKEN }}
-    defaults:
-      run:
-        shell: bash
+    timeout-minutes: 5
     steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
       - name: Require all Tier 1 CI jobs to succeed
-        env:
-          GATE_RESULTS: ${{ toJSON(needs) }}
-        run: mmg-ci-gate
+        uses: Milestones-Media-Group-LLC/gitops-public/actions/ci-gate@b244152e4d4d0436af8060c956c6c5e6fa2186c5
+        with:
+          results_json: ${{ toJSON(needs) }}
+          allow_skipped: "true"
 
   record:
     needs: [tree, gate]
@@ -214,7 +209,7 @@ jobs:
        (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
     permissions:
       contents: write
-    uses: Milestones-Media-Group-LLC/gitops/.github/workflows/brick-tree-gate-record.yml@c2488b83364c90fdd64f4b338e67bb9dfe3e8ad2
+    uses: Milestones-Media-Group-LLC/gitops-public/.github/workflows/brick-tree-gate-record.yml@b244152e4d4d0436af8060c956c6c5e6fa2186c5
     with:
       name: lattice-ci-heavy
       enabled: ${{ vars.LAYERED_CI == 'true' }}
