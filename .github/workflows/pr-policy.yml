@@ -4,6 +4,8 @@ on:
   pull_request:
     types: [opened, reopened, synchronize, ready_for_review]
     branches: [integration, main]
+  merge_group:
+    types: [checks_requested]
   pull_request_review:
     types: [submitted, dismissed]
 
@@ -17,7 +19,7 @@ permissions:
 
 jobs:
   enforce-branch-policy:
-    uses: Milestones-Media-Group-LLC/gitops-public/.github/workflows/brick-pr-policy.yml@b244152e4d4d0436af8060c956c6c5e6fa2186c5
+    uses: Milestones-Media-Group-LLC/gitops-public/.github/workflows/brick-pr-policy.yml@2b08a68c2f8950ae831c9c3fec41405bd686f494
     with:
       allow_fork_branches: true
       require_maintainer_review: true
