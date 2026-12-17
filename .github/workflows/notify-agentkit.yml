@@ -2,7 +2,7 @@ name: "Notify NFRD on Lattice Push"
 
 on:
   push:
-    branches: [integration, main]
+    branches: [integration]
   workflow_dispatch:
 
 concurrency:
