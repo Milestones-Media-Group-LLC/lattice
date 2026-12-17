@@ -1,6 +1,6 @@
 pub mod http;
 
-pub use http::{McpHttpConfig, McpHttpServer};
+pub use http::{McpHttpConfig, McpHttpServer, DEFAULT_MAX_CONNECTIONS};
 
 use anyhow::{anyhow, Result};
 use lattice_core::{
