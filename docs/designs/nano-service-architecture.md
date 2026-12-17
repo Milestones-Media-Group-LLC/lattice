@@ -21,7 +21,7 @@
 │ L3 — Microfrontends (MFE)                                                    │
 │  • Tier 1: Zero-CDN Shadow-DOM `graph.html` shell (`LatticeBus` + 4 panels,  │
 │            LOD community overview/drilldown + pan/zoom + viewport culling)   │
-│  • Tier 2: External `flutter_mfe` host consuming `lattice mcp` / `graph.json`│
+│  • Tier 2: External UI host consuming `lattice mcp` / `graph.json`           │
 ├──────────────────────────────────────────────────────────────────────────────┤
 │ L2 — Orchestration Host & Thin CLI Shell                                     │
 │  • `lattice-app`: `LatticeApp`, `CachedGraphHost`, 9 `McpToolModule`s (19)   │
@@ -153,8 +153,8 @@ Implemented in [`crates/lattice-report/src/exporters/html.rs`](../../crates/latt
   - `<lattice-diff>`: structural diff (`added_nodes`, `removed_nodes`, `added_edges`, `removed_edges`, cycles) and `ServiceDiagnostic` table.
 - **Per-Panel `.fault-boundary`:** Each panel's `connectedCallback()` wraps `init()` in `try/catch` and renders an isolated `.fault-boundary` diagnostic card on failure without crashing sibling panels or the host shell.
 
-#### Tier 2 — External `flutter_mfe` Integration Path
-For rich desktop/web dashboards outside the zero-dependency static HTML artifact, an external `flutter_mfe` feature microfrontend can treat `lattice` as a local headless data-plane service:
+#### Tier 2 — External UI Host Integration Path
+For rich desktop/web dashboards outside the zero-dependency static HTML artifact, an external desktop or web UI host can treat `lattice` as a local headless data-plane service:
 - Spawn `lattice mcp --root <repo>` over stdio JSON-RPC 2.0 or `lattice mcp --http 127.0.0.1:8787` over HTTP/SSE (or load `graph.json` / `lattice pr-impact` output) behind an external contract adapter.
 - Route graph inspection, semantic search, community navigation, impact radius, and diff telemetry over the host application's contract bus without introducing Flutter, Dart UI, or network CDN dependencies into the `lattice` Rust binary (`INV-03`).
 

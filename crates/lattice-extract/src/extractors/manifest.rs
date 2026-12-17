@@ -1431,7 +1431,7 @@ mod tests {
             normalize_pkg_key("go", " \"github.com/Org/Repo/go\" "),
             "github.com/Org/Repo/go"
         );
-        assert_eq!(normalize_pkg_key("proto", " 'Rivet.V1' "), "Rivet.V1");
+        assert_eq!(normalize_pkg_key("proto", " 'Acme.V1' "), "Acme.V1");
         assert_eq!(normalize_pkg_key("npm", " @Scope/Pkg "), "@scope/pkg");
     }
 
@@ -1517,9 +1517,9 @@ dependencies:
   flutter:
     sdk: flutter
   mfe_core: ^1.0.0 # inline comment
-  rivet_api:
-    path: ../rivet_api
-  projected:
+  acme_api:
+    path: ../acme_api
+  ui_kit:
     git:
       url: https://github.com/org/repo.git
       ref: main
@@ -1541,8 +1541,8 @@ dependency_overrides:
             vec![
                 ("flutter".to_string(), 11),
                 ("mfe_core".to_string(), 13),
-                ("rivet_api".to_string(), 14),
-                ("projected".to_string(), 16),
+                ("acme_api".to_string(), 14),
+                ("ui_kit".to_string(), 16),
                 ("flutter_test".to_string(), 22),
                 ("test".to_string(), 24),
             ]
@@ -1556,7 +1556,7 @@ dependency_overrides:
     fn parses_go_mod_single_and_block_requires() {
         let gomod = r#"
 // header comment
-module github.com/Milestones-Media-Group-LLC/rivet/go // inline
+module github.com/example/acme/go // inline
 
 go 1.23
 
@@ -1574,10 +1574,7 @@ replace (
 "#;
 
         let parsed = parse_go_mod(gomod).unwrap();
-        assert_eq!(
-            parsed.module_path,
-            "github.com/Milestones-Media-Group-LLC/rivet/go"
-        );
+        assert_eq!(parsed.module_path, "github.com/example/acme/go");
         assert_eq!(parsed.module_line, 3);
         assert_eq!(
             parsed.dependencies,
@@ -1600,23 +1597,23 @@ syntax = "proto3";
 package ignored.pkg;
 import "ignored.proto";
 */
-package rivet.v1; // trailing comment
+package acme.v1; // trailing comment
 option go_package = "github.com/org/repo/gen/v1;v1";
 
 import "google/protobuf/timestamp.proto";
-import public "rivet/v1/common.proto";
-import weak 'rivet/v1/legacy.proto';
+import public "acme/v1/common.proto";
+import weak 'acme/v1/legacy.proto';
 "#;
 
         let parsed = parse_proto_manifest(with_pkg);
-        assert_eq!(parsed.package_name.as_deref(), Some("rivet.v1"));
+        assert_eq!(parsed.package_name.as_deref(), Some("acme.v1"));
         assert_eq!(parsed.package_line, Some(7));
         assert_eq!(
             parsed.imports,
             vec![
                 ("google/protobuf/timestamp.proto".to_string(), 10),
-                ("rivet/v1/common.proto".to_string(), 11),
-                ("rivet/v1/legacy.proto".to_string(), 12),
+                ("acme/v1/common.proto".to_string(), 11),
+                ("acme/v1/legacy.proto".to_string(), 12),
             ]
         );
 
