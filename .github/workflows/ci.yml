@@ -4,6 +4,8 @@ on:
   pull_request:
     branches: [integration]
     types: [opened, reopened, synchronize, ready_for_review]
+  merge_group:
+    types: [checks_requested]
   push:
     branches: [integration]
   workflow_dispatch:
