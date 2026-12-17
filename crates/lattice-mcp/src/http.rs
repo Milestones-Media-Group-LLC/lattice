@@ -1,11 +1,11 @@
 use crate::McpServer;
-use anyhow::{anyhow, Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use lattice_core::ServiceBoundary;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
@@ -14,12 +14,17 @@ const MAX_HEADER_BYTES: usize = 64 * 1024;
 const MAX_HEADER_COUNT: usize = 128;
 const MAX_BODY_BYTES: usize = 16 * 1024 * 1024;
 
+/// Default maximum number of concurrent HTTP connections handled by [`McpHttpServer`].
+pub const DEFAULT_MAX_CONNECTIONS: usize = 32;
+
 /// Configuration for [`McpHttpServer`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct McpHttpConfig {
     pub bind_addr: String,
     pub auth_token: Option<String>,
     pub cors_origin: Option<String>,
+    pub allow_unauthenticated_loopback: bool,
+    pub max_connections: usize,
 }
 
 impl Default for McpHttpConfig {
@@ -28,7 +33,94 @@ impl Default for McpHttpConfig {
             bind_addr: "127.0.0.1:8787".to_string(),
             auth_token: None,
             cors_origin: None,
+            allow_unauthenticated_loopback: false,
+            max_connections: DEFAULT_MAX_CONNECTIONS,
         }
+    }
+}
+
+impl McpHttpConfig {
+    fn effective_auth_token(&self) -> Option<&str> {
+        self.auth_token.as_deref().filter(|t| !t.trim().is_empty())
+    }
+
+    /// Validates that authentication and concurrency settings are safe before binding.
+    pub fn validate(&self) -> Result<()> {
+        if self.max_connections == 0 {
+            bail!("max_connections must be at least 1");
+        }
+        if self.effective_auth_token().is_some() {
+            return Ok(());
+        }
+        if !self.allow_unauthenticated_loopback {
+            bail!(
+                "MCP HTTP server requires a non-empty auth_token; pass --auth-token or explicitly opt in with --allow-unauthenticated-loopback on 127.0.0.1 or ::1"
+            );
+        }
+        if !bind_addr_is_loopback(&self.bind_addr) {
+            bail!(
+                "allow_unauthenticated_loopback is only permitted for loopback bind addresses (127.0.0.1 or ::1)"
+            );
+        }
+        Ok(())
+    }
+}
+
+fn is_loopback_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => v4 == Ipv4Addr::LOCALHOST,
+        IpAddr::V6(v6) => v6 == Ipv6Addr::LOCALHOST,
+    }
+}
+
+fn bind_addr_is_loopback(bind_addr: &str) -> bool {
+    if let Ok(addr) = bind_addr.parse::<SocketAddr>() {
+        return is_loopback_ip(addr.ip());
+    }
+    let Ok(addrs) = bind_addr.to_socket_addrs() else {
+        return false;
+    };
+    let mut saw_any = false;
+    for addr in addrs {
+        saw_any = true;
+        if !is_loopback_ip(addr.ip()) {
+            return false;
+        }
+    }
+    saw_any
+}
+
+struct ConnectionSlotGuard {
+    active: Arc<AtomicUsize>,
+}
+
+impl ConnectionSlotGuard {
+    fn try_acquire(active: &Arc<AtomicUsize>, max_connections: usize) -> Option<Self> {
+        let mut current = active.load(Ordering::Acquire);
+        loop {
+            if current >= max_connections {
+                return None;
+            }
+            match active.compare_exchange_weak(
+                current,
+                current + 1,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => {
+                    return Some(Self {
+                        active: Arc::clone(active),
+                    });
+                }
+                Err(observed) => current = observed,
+            }
+        }
+    }
+}
+
+impl Drop for ConnectionSlotGuard {
+    fn drop(&mut self) {
+        self.active.fetch_sub(1, Ordering::AcqRel);
     }
 }
 
@@ -47,6 +139,7 @@ impl McpHttpServer {
     }
 
     pub fn bind(&self) -> Result<(TcpListener, SocketAddr)> {
+        self.config.validate()?;
         let listener = TcpListener::bind(&self.config.bind_addr).with_context(|| {
             format!(
                 "failed to bind MCP HTTP server on '{}'",
@@ -54,17 +147,44 @@ impl McpHttpServer {
             )
         })?;
         let addr = listener.local_addr()?;
+        if self.config.effective_auth_token().is_none() && !is_loopback_ip(addr.ip()) {
+            bail!(
+                "allow_unauthenticated_loopback is only permitted for loopback bind addresses (127.0.0.1 or ::1)"
+            );
+        }
         Ok((listener, addr))
     }
 
     pub fn serve_until(&self, listener: TcpListener, shutdown: Arc<AtomicBool>) -> Result<()> {
+        self.config.validate()?;
         listener.set_nonblocking(true)?;
+        let active_connections = Arc::new(AtomicUsize::new(0));
         while !shutdown.load(Ordering::Acquire) {
             match listener.accept() {
-                Ok((stream, _peer)) => {
+                Ok((mut stream, _peer)) => {
                     if stream.set_nonblocking(false).is_err() {
                         continue;
                     }
+                    let Some(slot_guard) = ConnectionSlotGuard::try_acquire(
+                        &active_connections,
+                        self.config.max_connections,
+                    ) else {
+                        let _ = stream.set_write_timeout(Some(Duration::from_millis(500)));
+                        let body = br#"{"error":"service_unavailable","message":"too many concurrent connections"}"#;
+                        let _ = write_http_response(
+                            &mut stream,
+                            503,
+                            "Service Unavailable",
+                            Some("application/json"),
+                            body,
+                            self.config.cors_origin.as_deref(),
+                        );
+                        let _ = stream.shutdown(std::net::Shutdown::Write);
+                        let _ = stream.set_nonblocking(true);
+                        let mut drain = [0u8; 1024];
+                        while matches!(stream.read(&mut drain), Ok(n) if n > 0) {}
+                        continue;
+                    };
                     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
                     let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
                     let server = Arc::clone(&self.server);
@@ -72,6 +192,7 @@ impl McpHttpServer {
                     let _ = thread::Builder::new()
                         .name("lattice-mcp-http".to_string())
                         .spawn(move || {
+                            let _slot_guard = slot_guard;
                             let _ = ServiceBoundary::run("transport.mcp.http", None, || {
                                 handle_connection(stream, &server, &config)
                             });
@@ -174,7 +295,11 @@ fn handle_connection(stream: TcpStream, server: &McpServer, config: &McpHttpConf
             )
         }
         ("POST", "/mcp") | ("POST", "/rpc") => {
-            if !is_authorized(&req.headers, config.auth_token.as_deref()) {
+            if !is_authorized(
+                &req.headers,
+                config.effective_auth_token(),
+                config.allow_unauthenticated_loopback,
+            ) {
                 let body = serde_json::to_vec(&json!({
                     "error": "unauthorized",
                     "message": "missing or invalid bearer token",
@@ -234,7 +359,11 @@ fn handle_connection(stream: TcpStream, server: &McpServer, config: &McpHttpConf
             }
         }
         ("GET", "/sse") => {
-            if !is_authorized(&req.headers, config.auth_token.as_deref()) {
+            if !is_authorized(
+                &req.headers,
+                config.effective_auth_token(),
+                config.allow_unauthenticated_loopback,
+            ) {
                 let body = serde_json::to_vec(&json!({
                     "error": "unauthorized",
                     "message": "missing or invalid bearer token",
@@ -542,17 +671,34 @@ fn trim_crlf(bytes: &[u8]) -> &[u8] {
     &bytes[..end]
 }
 
-fn is_authorized(headers: &BTreeMap<String, String>, expected_token: Option<&str>) -> bool {
-    let Some(expected) = expected_token else {
-        return true;
-    };
-    let Some(auth) = headers.get("authorization") else {
-        return false;
-    };
-    let Some(provided) = auth.strip_prefix("Bearer ") else {
-        return false;
-    };
-    provided == expected
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    let max_len = a.len().max(b.len());
+    let mut diff = a.len() ^ b.len();
+    for i in 0..max_len {
+        let x = a.get(i).copied().unwrap_or(0);
+        let y = b.get(i).copied().unwrap_or(0);
+        diff |= usize::from(x ^ y);
+    }
+    diff == 0
+}
+
+fn is_authorized(
+    headers: &BTreeMap<String, String>,
+    expected_token: Option<&str>,
+    allow_unauthenticated_loopback: bool,
+) -> bool {
+    match expected_token.filter(|t| !t.trim().is_empty()) {
+        None => allow_unauthenticated_loopback,
+        Some(expected) => {
+            let Some(auth) = headers.get("authorization") else {
+                return false;
+            };
+            let Some(provided) = auth.strip_prefix("Bearer ") else {
+                return false;
+            };
+            constant_time_eq(provided.as_bytes(), expected.as_bytes())
+        }
+    }
 }
 
 fn append_cors_headers(head: &mut String, cors_origin: Option<&str>) {
@@ -725,6 +871,8 @@ mod tests {
                 bind_addr: "127.0.0.1:0".to_string(),
                 auth_token: None,
                 cors_origin: Some("https://lattice.local".to_string()),
+                allow_unauthenticated_loopback: true,
+                max_connections: DEFAULT_MAX_CONNECTIONS,
             },
         );
         let (listener, addr) = http.bind().unwrap();
@@ -885,6 +1033,8 @@ mod tests {
                 bind_addr: "127.0.0.1:0".to_string(),
                 auth_token: Some("secret".to_string()),
                 cors_origin: None,
+                allow_unauthenticated_loopback: false,
+                max_connections: DEFAULT_MAX_CONNECTIONS,
             },
         );
         let (listener, addr) = http.bind().unwrap();
@@ -936,6 +1086,132 @@ mod tests {
         );
         assert_eq!(status, 200);
         assert!(body.contains("event: endpoint\ndata: /mcp\n\n"));
+
+        shutdown.store(true, Ordering::Release);
+        handle.join().unwrap();
+    }
+
+    #[test]
+    fn http_server_fails_closed_without_auth_token_or_on_non_loopback() {
+        let mcp = test_server();
+
+        // Default config (no token, loopback override disabled) fails fast on bind.
+        let default_http = McpHttpServer::new(Arc::clone(&mcp), McpHttpConfig::default());
+        assert!(default_http.bind().is_err());
+
+        // Whitespace-only token also fails fast.
+        let empty_tok_http = McpHttpServer::new(
+            Arc::clone(&mcp),
+            McpHttpConfig {
+                bind_addr: "127.0.0.1:0".to_string(),
+                auth_token: Some("   ".to_string()),
+                ..McpHttpConfig::default()
+            },
+        );
+        assert!(empty_tok_http.bind().is_err());
+
+        // Non-loopback bind is rejected even with allow_unauthenticated_loopback = true.
+        let non_loopback_http = McpHttpServer::new(
+            Arc::clone(&mcp),
+            McpHttpConfig {
+                bind_addr: "0.0.0.0:0".to_string(),
+                auth_token: None,
+                allow_unauthenticated_loopback: true,
+                ..McpHttpConfig::default()
+            },
+        );
+        assert!(non_loopback_http.bind().is_err());
+
+        // Non-loopback bind with a valid token is accepted.
+        let non_loopback_with_token = McpHttpConfig {
+            bind_addr: "0.0.0.0:8787".to_string(),
+            auth_token: Some("strong-token".to_string()),
+            allow_unauthenticated_loopback: false,
+            ..McpHttpConfig::default()
+        };
+        assert!(non_loopback_with_token.validate().is_ok());
+
+        // is_authorized fails closed when expected_token is None and override is false.
+        let headers = BTreeMap::new();
+        assert!(!is_authorized(&headers, None, false));
+        assert!(is_authorized(&headers, None, true));
+
+        // Constant-time equality checks.
+        assert!(constant_time_eq(b"secret-token", b"secret-token"));
+        assert!(!constant_time_eq(b"secret-token", b"secret-tokeN"));
+        assert!(!constant_time_eq(b"secret-token", b"secret"));
+        assert!(!constant_time_eq(b"", b"a"));
+        assert!(constant_time_eq(b"", b""));
+    }
+
+    #[test]
+    fn http_server_caps_concurrent_connections_and_releases_slots() {
+        let mcp = test_server();
+        let http = McpHttpServer::new(
+            mcp,
+            McpHttpConfig {
+                bind_addr: "127.0.0.1:0".to_string(),
+                auth_token: Some("cap-secret".to_string()),
+                cors_origin: None,
+                allow_unauthenticated_loopback: false,
+                max_connections: 2,
+            },
+        );
+        let (listener, addr) = http.bind().unwrap();
+        let shutdown = Arc::new(AtomicBool::new(false));
+        let shutdown_bg = Arc::clone(&shutdown);
+        let handle = thread::spawn(move || http.serve_until(listener, shutdown_bg).unwrap());
+
+        // Hold 2 connections open (partial HTTP request without final CRLF).
+        let mut held1 = TcpStream::connect(addr).unwrap();
+        held1.write_all(b"GET /health HTTP/1.1\r\n").unwrap();
+        let mut held2 = TcpStream::connect(addr).unwrap();
+        held2.write_all(b"GET /health HTTP/1.1\r\n").unwrap();
+
+        // Wait briefly so the accept loop acquires both slots.
+        thread::sleep(Duration::from_millis(60));
+
+        // 3rd concurrent connection must receive 503 Service Unavailable with Connection: close.
+        let (status, headers, body) = send_http(
+            addr,
+            &format!("GET /health HTTP/1.1\r\nHost: {addr}\r\n\r\n"),
+        );
+        assert_eq!(status, 503);
+        assert_eq!(headers.get("connection").map(String::as_str), Some("close"));
+        assert!(body.contains("service_unavailable"));
+
+        // Release held connections and verify slots are reclaimed.
+        drop(held1);
+        drop(held2);
+        thread::sleep(Duration::from_millis(60));
+
+        let (status, _, _) = send_http(
+            addr,
+            &format!("GET /health HTTP/1.1\r\nHost: {addr}\r\n\r\n"),
+        );
+        assert_eq!(status, 200);
+
+        // Verify a panic inside a tool handler also releases its slot via RAII guard.
+        let boom_req = serde_json::to_string(&json!({
+            "jsonrpc": "2.0",
+            "id": 99,
+            "method": "tools/call",
+            "params": { "name": "boom_tool", "arguments": {} }
+        }))
+        .unwrap();
+        let (status, _, _) = post_json(
+            addr,
+            "/mcp",
+            &boom_req,
+            "Authorization: Bearer cap-secret\r\n",
+        );
+        assert_eq!(status, 200);
+
+        let (status, _, _) = send_http(
+            addr,
+            &format!("GET /health HTTP/1.1\r\nHost: {addr}\r\n\r\n"),
+        );
+        assert_eq!(status, 200);
 
         shutdown.store(true, Ordering::Release);
         handle.join().unwrap();
