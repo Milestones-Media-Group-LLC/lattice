@@ -749,53 +749,53 @@ mod tests {
         );
 
         let dart_core = pkg_node(
-            "flutter_mfe/packages/core_pkg/pubspec.yaml",
+            "mobile_app/packages/core_pkg/pubspec.yaml",
             "dart",
             "mfe_core",
             "mfe_core",
-            "flutter_mfe/packages/core_pkg",
+            "mobile_app/packages/core_pkg",
             1,
         );
         let dart_app = pkg_node(
-            "flutter_mfe/apps/host/pubspec.yaml",
+            "mobile_app/apps/host/pubspec.yaml",
             "dart",
             "host_app",
             "host_app",
-            "flutter_mfe/apps/host",
+            "mobile_app/apps/host",
             1,
         );
         let dart_manifest_only = pkg_node(
-            "flutter_mfe/packages/empty_pkg/pubspec.yaml",
+            "mobile_app/packages/empty_pkg/pubspec.yaml",
             "dart",
             "empty_pkg",
             "empty_pkg",
-            "flutter_mfe/packages/empty_pkg",
+            "mobile_app/packages/empty_pkg",
             1,
         );
 
         let go_mod = pkg_node(
-            "rivet/go/go.mod",
+            "acme/go/go.mod",
             "go",
-            "github.com/Milestones-Media-Group-LLC/rivet/go",
-            "github.com/Milestones-Media-Group-LLC/rivet/go",
-            "rivet/go",
+            "github.com/example/acme/go",
+            "github.com/example/acme/go",
+            "acme/go",
             1,
         );
         let go_sub_mod = pkg_node(
-            "rivet/go/cmd/cli/go.mod",
+            "acme/go/cmd/cli/go.mod",
             "go",
-            "github.com/Milestones-Media-Group-LLC/rivet/go/cmd/cli",
-            "github.com/Milestones-Media-Group-LLC/rivet/go/cmd/cli",
-            "rivet/go/cmd/cli",
+            "github.com/example/acme/go/cmd/cli",
+            "github.com/example/acme/go/cmd/cli",
+            "acme/go/cmd/cli",
             1,
         );
 
         let proto_pkg = pkg_node(
-            "protos/rivet/v1/common.proto",
+            "protos/acme/v1/common.proto",
             "proto",
-            "rivet.v1",
-            "rivet.v1",
-            "protos/rivet/v1",
+            "acme.v1",
+            "acme.v1",
+            "protos/acme/v1",
             2,
         );
 
@@ -840,82 +840,82 @@ mod tests {
                 ],
             ),
             ext(
-                "flutter_mfe/packages/core_pkg/pubspec.yaml",
+                "mobile_app/packages/core_pkg/pubspec.yaml",
                 "dart",
                 vec![
-                    file_node("flutter_mfe/packages/core_pkg/pubspec.yaml", "dart"),
+                    file_node("mobile_app/packages/core_pkg/pubspec.yaml", "dart"),
                     dart_core.clone(),
                 ],
             ),
             ext(
-                "flutter_mfe/packages/core_pkg/lib/src/bus.dart",
+                "mobile_app/packages/core_pkg/lib/src/bus.dart",
                 "dart",
                 vec![file_node(
-                    "flutter_mfe/packages/core_pkg/lib/src/bus.dart",
+                    "mobile_app/packages/core_pkg/lib/src/bus.dart",
                     "dart",
                 )],
             ),
             ext(
-                "flutter_mfe/apps/host/pubspec.yaml",
+                "mobile_app/apps/host/pubspec.yaml",
                 "dart",
                 vec![
-                    file_node("flutter_mfe/apps/host/pubspec.yaml", "dart"),
+                    file_node("mobile_app/apps/host/pubspec.yaml", "dart"),
                     dart_app.clone(),
                 ],
             ),
             ext(
-                "flutter_mfe/apps/host/lib/main.dart",
+                "mobile_app/apps/host/lib/main.dart",
                 "dart",
-                vec![file_node("flutter_mfe/apps/host/lib/main.dart", "dart")],
+                vec![file_node("mobile_app/apps/host/lib/main.dart", "dart")],
             ),
             ext(
-                "flutter_mfe/packages/empty_pkg/pubspec.yaml",
+                "mobile_app/packages/empty_pkg/pubspec.yaml",
                 "dart",
                 vec![
-                    file_node("flutter_mfe/packages/empty_pkg/pubspec.yaml", "dart"),
+                    file_node("mobile_app/packages/empty_pkg/pubspec.yaml", "dart"),
                     dart_manifest_only.clone(),
                 ],
             ),
             ext(
-                "rivet/go/go.mod",
+                "acme/go/go.mod",
                 "go",
-                vec![file_node("rivet/go/go.mod", "go"), go_mod.clone()],
+                vec![file_node("acme/go/go.mod", "go"), go_mod.clone()],
             ),
             ext(
-                "rivet/go/internal/auth/auth.go",
+                "acme/go/internal/auth/auth.go",
                 "go",
-                vec![file_node("rivet/go/internal/auth/auth.go", "go")],
+                vec![file_node("acme/go/internal/auth/auth.go", "go")],
             ),
             ext(
-                "rivet/go/internal/auth/token.go",
+                "acme/go/internal/auth/token.go",
                 "go",
-                vec![file_node("rivet/go/internal/auth/token.go", "go")],
+                vec![file_node("acme/go/internal/auth/token.go", "go")],
             ),
             ext(
-                "rivet/go/cmd/cli/go.mod",
+                "acme/go/cmd/cli/go.mod",
                 "go",
                 vec![
-                    file_node("rivet/go/cmd/cli/go.mod", "go"),
+                    file_node("acme/go/cmd/cli/go.mod", "go"),
                     go_sub_mod.clone(),
                 ],
             ),
             ext(
-                "rivet/go/cmd/server/main.go",
+                "acme/go/cmd/server/main.go",
                 "go",
-                vec![file_node("rivet/go/cmd/server/main.go", "go")],
+                vec![file_node("acme/go/cmd/server/main.go", "go")],
             ),
             ext(
-                "protos/rivet/v1/common.proto",
+                "protos/acme/v1/common.proto",
                 "protobuf",
                 vec![
-                    file_node("protos/rivet/v1/common.proto", "protobuf"),
+                    file_node("protos/acme/v1/common.proto", "protobuf"),
                     proto_pkg.clone(),
                 ],
             ),
             ext(
-                "rivet/proto/service.proto",
+                "acme/proto/service.proto",
                 "protobuf",
-                vec![file_node("rivet/proto/service.proto", "protobuf")],
+                vec![file_node("acme/proto/service.proto", "protobuf")],
             ),
         ]);
 
@@ -943,7 +943,7 @@ mod tests {
                     from_id: dart_app.id,
                     target_name: "manifest:dart:mfe_core".into(),
                     relation: EdgeKind::Imports,
-                    source_file: "flutter_mfe/apps/host/pubspec.yaml".into(),
+                    source_file: "mobile_app/apps/host/pubspec.yaml".into(),
                     line: 4,
                 },
                 &idx,
@@ -955,10 +955,10 @@ mod tests {
         let proto_manifest_file = ManifestRefResolver
             .resolve(
                 &PendingRef {
-                    from_id: file_node_id("rivet/proto/service.proto"),
-                    target_name: "manifest:proto:rivet/v1/common.proto".into(),
+                    from_id: file_node_id("acme/proto/service.proto"),
+                    target_name: "manifest:proto:acme/v1/common.proto".into(),
                     relation: EdgeKind::Imports,
-                    source_file: "rivet/proto/service.proto".into(),
+                    source_file: "acme/proto/service.proto".into(),
                     line: 3,
                 },
                 &idx,
@@ -966,17 +966,17 @@ mod tests {
             .unwrap();
         assert_eq!(
             proto_manifest_file.target_id,
-            file_node_id("protos/rivet/v1/common.proto")
+            file_node_id("protos/acme/v1/common.proto")
         );
         assert_eq!(proto_manifest_file.score, 0.96);
 
         let proto_manifest_pkg = ManifestRefResolver
             .resolve(
                 &PendingRef {
-                    from_id: file_node_id("rivet/proto/service.proto"),
-                    target_name: "manifest:proto:rivet.v1".into(),
+                    from_id: file_node_id("acme/proto/service.proto"),
+                    target_name: "manifest:proto:acme.v1".into(),
                     relation: EdgeKind::Imports,
-                    source_file: "rivet/proto/service.proto".into(),
+                    source_file: "acme/proto/service.proto".into(),
                     line: 4,
                 },
                 &idx,
@@ -989,10 +989,10 @@ mod tests {
         let dart_src = ManifestRefResolver
             .resolve(
                 &PendingRef {
-                    from_id: file_node_id("flutter_mfe/apps/host/lib/main.dart"),
+                    from_id: file_node_id("mobile_app/apps/host/lib/main.dart"),
                     target_name: "'package:mfe_core/src/bus.dart'".into(),
                     relation: EdgeKind::Imports,
-                    source_file: "flutter_mfe/apps/host/lib/main.dart".into(),
+                    source_file: "mobile_app/apps/host/lib/main.dart".into(),
                     line: 1,
                 },
                 &idx,
@@ -1000,7 +1000,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             dart_src.target_id,
-            file_node_id("flutter_mfe/packages/core_pkg/lib/src/bus.dart")
+            file_node_id("mobile_app/packages/core_pkg/lib/src/bus.dart")
         );
         assert_eq!(dart_src.confidence, Confidence::Extracted);
         assert_eq!(dart_src.score, 0.96);
@@ -1008,10 +1008,10 @@ mod tests {
         let dart_pkg_fallback = ManifestRefResolver
             .resolve(
                 &PendingRef {
-                    from_id: file_node_id("flutter_mfe/apps/host/lib/main.dart"),
+                    from_id: file_node_id("mobile_app/apps/host/lib/main.dart"),
                     target_name: "import 'package:empty_pkg/missing.dart';".into(),
                     relation: EdgeKind::Imports,
-                    source_file: "flutter_mfe/apps/host/lib/main.dart".into(),
+                    source_file: "mobile_app/apps/host/lib/main.dart".into(),
                     line: 2,
                 },
                 &idx,
@@ -1093,11 +1093,10 @@ mod tests {
         let go_subpkg = ManifestRefResolver
             .resolve(
                 &PendingRef {
-                    from_id: file_node_id("rivet/go/cmd/server/main.go"),
-                    target_name: "\"github.com/Milestones-Media-Group-LLC/rivet/go/internal/auth\""
-                        .into(),
+                    from_id: file_node_id("acme/go/cmd/server/main.go"),
+                    target_name: "\"github.com/example/acme/go/internal/auth\"".into(),
                     relation: EdgeKind::Imports,
-                    source_file: "rivet/go/cmd/server/main.go".into(),
+                    source_file: "acme/go/cmd/server/main.go".into(),
                     line: 5,
                 },
                 &idx,
@@ -1105,7 +1104,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             go_subpkg.target_id,
-            file_node_id("rivet/go/internal/auth/auth.go")
+            file_node_id("acme/go/internal/auth/auth.go")
         );
         assert_eq!(go_subpkg.confidence, Confidence::Extracted);
         assert_eq!(go_subpkg.score, 0.95);
@@ -1113,11 +1112,10 @@ mod tests {
         let go_longest = ManifestRefResolver
             .resolve(
                 &PendingRef {
-                    from_id: file_node_id("rivet/go/cmd/server/main.go"),
-                    target_name: "\"github.com/Milestones-Media-Group-LLC/rivet/go/cmd/cli/sub\""
-                        .into(),
+                    from_id: file_node_id("acme/go/cmd/server/main.go"),
+                    target_name: "\"github.com/example/acme/go/cmd/cli/sub\"".into(),
                     relation: EdgeKind::Imports,
-                    source_file: "rivet/go/cmd/server/main.go".into(),
+                    source_file: "acme/go/cmd/server/main.go".into(),
                     line: 6,
                 },
                 &idx,
@@ -1130,10 +1128,10 @@ mod tests {
         let proto_cross = ManifestRefResolver
             .resolve(
                 &PendingRef {
-                    from_id: file_node_id("rivet/proto/service.proto"),
-                    target_name: "import public \"rivet/v1/common.proto\";".into(),
+                    from_id: file_node_id("acme/proto/service.proto"),
+                    target_name: "import public \"acme/v1/common.proto\";".into(),
                     relation: EdgeKind::Imports,
-                    source_file: "rivet/proto/service.proto".into(),
+                    source_file: "acme/proto/service.proto".into(),
                     line: 2,
                 },
                 &idx,
@@ -1141,7 +1139,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             proto_cross.target_id,
-            file_node_id("protos/rivet/v1/common.proto")
+            file_node_id("protos/acme/v1/common.proto")
         );
         assert_eq!(proto_cross.confidence, Confidence::Extracted);
         assert_eq!(proto_cross.score, 0.95);
