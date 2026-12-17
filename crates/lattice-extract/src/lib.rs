@@ -1067,25 +1067,67 @@ mod tests {
         fs::create_dir_all(&root).unwrap();
         fs::create_dir_all(&outside).unwrap();
 
+        fs::write(root.join("inside.stub"), "inside").unwrap();
+        fs::write(outside.join("secret.stub"), "outside_secret").unwrap();
+        fs::write(outside.join("canary.stub"), "canary_value").unwrap();
         fs::write(root.join("inside.rs"), "pub fn inside_fn() {}\n").unwrap();
         fs::write(outside.join("secret.rs"), "pub fn leaked_fn() {}\n").unwrap();
         fs::write(outside.join("canary.yaml"), "secret: canary_value\n").unwrap();
+
+        symlink(outside.join("secret.stub"), root.join("linked_secret.stub")).unwrap();
+        symlink(outside.join("canary.stub"), root.join("linked_canary.stub")).unwrap();
+        symlink(root.join("inside.stub"), root.join("internal_link.stub")).unwrap();
+        symlink(outside.join("missing.stub"), root.join("dangling.stub")).unwrap();
 
         symlink(outside.join("secret.rs"), root.join("linked_secret.rs")).unwrap();
         symlink(outside.join("canary.yaml"), root.join("linked_canary.yaml")).unwrap();
         symlink(root.join("inside.rs"), root.join("internal_link.rs")).unwrap();
         symlink(outside.join("missing.rs"), root.join("dangling.rs")).unwrap();
 
-        let files = collect_files(&root);
-        let rels: Vec<String> = files
+        let mut reg = ExtractorRegistry::new();
+        reg.register_file(Arc::new(StubExtractor::new(
+            "extractor.test.symlink_guard",
+            "0.1.0",
+            10,
+            "stub",
+        )))
+        .unwrap();
+
+        let stub_files = collect_files_for(&root, &reg);
+        let stub_rels: Vec<String> = stub_files
             .iter()
             .map(|p| normalize_rel(&p.strip_prefix(&root).unwrap().to_string_lossy()))
             .collect();
-        assert!(rels.contains(&"inside.rs".to_string()));
-        assert!(rels.contains(&"internal_link.rs".to_string()));
-        assert!(!rels.contains(&"linked_secret.rs".to_string()));
-        assert!(!rels.contains(&"linked_canary.yaml".to_string()));
-        assert!(!rels.contains(&"dangling.rs".to_string()));
+        assert!(stub_rels.contains(&"inside.stub".to_string()));
+        assert!(stub_rels.contains(&"internal_link.stub".to_string()));
+        assert!(!stub_rels.contains(&"linked_secret.stub".to_string()));
+        assert!(!stub_rels.contains(&"linked_canary.stub".to_string()));
+        assert!(!stub_rels.contains(&"dangling.stub".to_string()));
+
+        let stub_corpus = extract_corpus_with(&root, None, &reg).unwrap();
+        let stub_extracted: Vec<&str> = stub_corpus
+            .extractions
+            .iter()
+            .map(|e| e.source_file.as_str())
+            .collect();
+        assert!(stub_extracted.contains(&"inside.stub"));
+        assert!(stub_extracted.contains(&"internal_link.stub"));
+        assert!(!stub_extracted.contains(&"linked_secret.stub"));
+        assert!(!stub_extracted.contains(&"linked_canary.stub"));
+        assert!(!stub_extracted.contains(&"dangling.stub"));
+
+        let default_files = collect_files(&root);
+        let default_rels: Vec<String> = default_files
+            .iter()
+            .map(|p| normalize_rel(&p.strip_prefix(&root).unwrap().to_string_lossy()))
+            .collect();
+        if cfg!(feature = "lang-rust") {
+            assert!(default_rels.contains(&"inside.rs".to_string()));
+            assert!(default_rels.contains(&"internal_link.rs".to_string()));
+        }
+        assert!(!default_rels.contains(&"linked_secret.rs".to_string()));
+        assert!(!default_rels.contains(&"linked_canary.yaml".to_string()));
+        assert!(!default_rels.contains(&"dangling.rs".to_string()));
 
         let corpus = extract_corpus(&root, None).unwrap();
         let extracted_files: Vec<&str> = corpus
@@ -1093,7 +1135,9 @@ mod tests {
             .iter()
             .map(|e| e.source_file.as_str())
             .collect();
-        assert!(extracted_files.contains(&"inside.rs"));
+        if cfg!(feature = "lang-rust") {
+            assert!(extracted_files.contains(&"inside.rs"));
+        }
         assert!(!extracted_files.contains(&"linked_secret.rs"));
         assert!(!extracted_files.contains(&"linked_canary.yaml"));
         assert!(!corpus
