@@ -176,6 +176,8 @@ nodes:
     files:
       - README.md
       - CONTRIBUTING.md
+      - SECURITY.md
+      - CODE_OF_CONDUCT.md
       - docs/branding.md
       - docs/getting-started.md
       - docs/cli-reference.md

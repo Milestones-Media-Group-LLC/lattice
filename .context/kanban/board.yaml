@@ -433,4 +433,3 @@ tasks:
         result: "pass (49 services; 3 YAML + 14 MD passed; dogfood 106 files -> 1439 nodes, 4085 edges, 145 communities, 32 SVG nodes, 0 diagnostics)"
     blockers: []
     next_action: "Open PR antigravity/feature/lat-010-html-css-and-bm25 -> integration and monitor Lattice CI checks."
-
