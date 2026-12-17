@@ -15,7 +15,7 @@
   - **`lattice-cli`:** Thin `clap` shell (`build`, `watch`, `federate`, `search`, `scip`, `pr-impact`, `query`, `callers`, `callees`, `impact`, `path`, `explain`, `report`, `diff`, `services`, `mcp`, `verify-context`).
 - **`L3` (Microfrontends):**
   - **Static Shadow-DOM MFE (`graph.html`):** Thin host shell + `LatticeBus` (`select-node`, `focus-community`, `show-impact`, `show-diff`) + 4 isolated Shadow-DOM panels (`<lattice-canvas>` with LOD overview/drilldown and frustum culling, `<lattice-communities>`, `<lattice-impact>`, `<lattice-diff>`), each wrapped in a `.fault-boundary`.
-  - **External `flutter_mfe` Integration:** Headless `lattice mcp` (stdio or `--http`) / `graph.json` data plane for external Flutter host applications.
+  - **External Client Integration:** Headless `lattice mcp` (stdio or `--http`) / `graph.json` data plane for external desktop, web, or IDE host applications.
 
 ## Library Consumers
 

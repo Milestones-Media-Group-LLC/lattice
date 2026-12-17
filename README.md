@@ -185,6 +185,6 @@ Read the complete 19-tool catalog and curl examples in [MCP & AI Agents](docs/mc
 
 ## Contributing & Governance
 
-We welcome bug reports, documentation polish, new language extractors, and graph passes. See [CONTRIBUTING.md](CONTRIBUTING.md) for local setup, branch naming, and test commands, or inspect [AGENTS.md](AGENTS.md) and [`.context/index.md`](.context/index.md) for the machine-verified engineering context graph.
+We welcome bug reports, documentation polish, new language extractors, and graph passes. See [CONTRIBUTING.md](CONTRIBUTING.md) for local setup, branch naming, and test commands, [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for community expectations, [SECURITY.md](SECURITY.md) for private vulnerability reporting, or inspect [AGENTS.md](AGENTS.md) and [`.context/index.md`](.context/index.md) for the machine-verified engineering context graph.
 
 Licensed under the [Apache License, Version 2.0](LICENSE).
