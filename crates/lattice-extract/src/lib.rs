@@ -17,9 +17,9 @@ pub use extractors::scip::{decode_scip_index, ScipCorpusExtractor};
 use anyhow::{anyhow, Result};
 use ignore::WalkBuilder;
 use lattice_core::{
-    contract_version_satisfies, normalize_rel, sha256_hex, validate_provenance, CorpusExtractor,
-    ExtractionCache, FileExtraction, FileExtractor, FileInput, ServiceBoundary, ServiceDescriptor,
-    ServiceDiagnostic, ServiceKind, GRAPH_SCHEMA_VERSION,
+    contract_version_satisfies, normalize_rel, safe_io, sha256_hex, validate_provenance,
+    CorpusExtractor, ExtractionCache, FileExtraction, FileExtractor, FileInput, ServiceBoundary,
+    ServiceDescriptor, ServiceDiagnostic, ServiceKind, GRAPH_SCHEMA_VERSION,
 };
 use rayon::prelude::*;
 use std::collections::BTreeMap;
@@ -229,19 +229,15 @@ pub fn extract_corpus_with(
     let outcomes: Vec<FileOutcome> = discovered
         .par_iter()
         .filter_map(|abs_path| {
-            let canonical_file = fs::canonicalize(abs_path).ok()?;
-            if !canonical_file.starts_with(&canonical_root) {
-                return None;
-            }
-            let meta = fs::metadata(&canonical_file).ok()?;
-            if !meta.is_file() || meta.len() > MAX_FILE_BYTES {
-                return None;
-            }
-            let rel = abs_path.strip_prefix(root).ok()?;
+            let rel = abs_path
+                .strip_prefix(root)
+                .or_else(|_| abs_path.strip_prefix(&canonical_root))
+                .ok()?;
             let rel_str = normalize_rel(&rel.to_string_lossy());
             let extractor = registry.match_file(&rel_str)?;
             let desc = extractor.descriptor();
-            let bytes = fs::read(&canonical_file).ok()?;
+            let bytes =
+                safe_io::read_confined_file(&canonical_root, rel, Some(MAX_FILE_BYTES)).ok()??;
             let hash = sha256_hex(&bytes);
 
             if let Some(c) = cache {
@@ -437,8 +433,11 @@ pub fn collect_files_for(root: &Path, registry: &ExtractorRegistry) -> Vec<PathB
         .git_global(false)
         .git_exclude(true)
         .filter_entry(|entry| {
+            if entry.depth() > 0 && entry.file_type().map(|t| t.is_symlink()).unwrap_or(false) {
+                return false;
+            }
             let name = entry.file_name().to_str().unwrap_or("");
-            if entry.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+            if entry.depth() > 0 && entry.file_type().map(|t| t.is_dir()).unwrap_or(false) {
                 return !matches!(
                     name,
                     ".git"
@@ -459,20 +458,22 @@ pub fn collect_files_for(root: &Path, registry: &ExtractorRegistry) -> Vec<PathB
         .build();
 
     for entry in walker.flatten() {
-        let path = entry.path();
-        let Ok(canonical_path) = fs::canonicalize(path) else {
-            continue;
-        };
-        if !canonical_path.starts_with(&canonical_root) {
+        if entry.depth() == 0 {
             continue;
         }
-        if canonical_path.is_file() {
-            if let Ok(rel) = path.strip_prefix(root) {
-                let rel_str = normalize_rel(&rel.to_string_lossy());
-                if registry.match_file(&rel_str).is_some() {
-                    files.push(path.to_path_buf());
-                }
-            }
+        if entry.file_type().map(|t| t.is_symlink()).unwrap_or(false) {
+            continue;
+        }
+        let path = entry.path();
+        let Ok(rel) = path.strip_prefix(root) else {
+            continue;
+        };
+        if !safe_io::is_confined_regular_file(&canonical_root, rel) {
+            continue;
+        }
+        let rel_str = normalize_rel(&rel.to_string_lossy());
+        if registry.match_file(&rel_str).is_some() {
+            files.push(path.to_path_buf());
         }
     }
     files.sort();
@@ -1099,7 +1100,7 @@ mod tests {
             .map(|p| normalize_rel(&p.strip_prefix(&root).unwrap().to_string_lossy()))
             .collect();
         assert!(stub_rels.contains(&"inside.stub".to_string()));
-        assert!(stub_rels.contains(&"internal_link.stub".to_string()));
+        assert!(!stub_rels.contains(&"internal_link.stub".to_string()));
         assert!(!stub_rels.contains(&"linked_secret.stub".to_string()));
         assert!(!stub_rels.contains(&"linked_canary.stub".to_string()));
         assert!(!stub_rels.contains(&"dangling.stub".to_string()));
@@ -1111,7 +1112,7 @@ mod tests {
             .map(|e| e.source_file.as_str())
             .collect();
         assert!(stub_extracted.contains(&"inside.stub"));
-        assert!(stub_extracted.contains(&"internal_link.stub"));
+        assert!(!stub_extracted.contains(&"internal_link.stub"));
         assert!(!stub_extracted.contains(&"linked_secret.stub"));
         assert!(!stub_extracted.contains(&"linked_canary.stub"));
         assert!(!stub_extracted.contains(&"dangling.stub"));
@@ -1123,8 +1124,8 @@ mod tests {
             .collect();
         if cfg!(feature = "lang-rust") {
             assert!(default_rels.contains(&"inside.rs".to_string()));
-            assert!(default_rels.contains(&"internal_link.rs".to_string()));
         }
+        assert!(!default_rels.contains(&"internal_link.rs".to_string()));
         assert!(!default_rels.contains(&"linked_secret.rs".to_string()));
         assert!(!default_rels.contains(&"linked_canary.yaml".to_string()));
         assert!(!default_rels.contains(&"dangling.rs".to_string()));
@@ -1138,6 +1139,7 @@ mod tests {
         if cfg!(feature = "lang-rust") {
             assert!(extracted_files.contains(&"inside.rs"));
         }
+        assert!(!extracted_files.contains(&"internal_link.rs"));
         assert!(!extracted_files.contains(&"linked_secret.rs"));
         assert!(!extracted_files.contains(&"linked_canary.yaml"));
         assert!(!corpus
