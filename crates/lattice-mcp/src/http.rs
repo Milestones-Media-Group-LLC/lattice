@@ -1,4 +1,4 @@
-use crate::McpServer;
+use crate::{McpServer, MAX_STDIO_LINE_BYTES};
 use anyhow::{anyhow, bail, Context, Result};
 use lattice_core::ServiceBoundary;
 use serde_json::{json, Value};
@@ -12,7 +12,7 @@ use std::time::Duration;
 
 const MAX_HEADER_BYTES: usize = 64 * 1024;
 const MAX_HEADER_COUNT: usize = 128;
-const MAX_BODY_BYTES: usize = 16 * 1024 * 1024;
+const MAX_BODY_BYTES: usize = MAX_STDIO_LINE_BYTES;
 
 /// Default maximum number of concurrent HTTP connections handled by [`McpHttpServer`].
 pub const DEFAULT_MAX_CONNECTIONS: usize = 32;
