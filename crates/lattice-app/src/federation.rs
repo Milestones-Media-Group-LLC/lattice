@@ -1,6 +1,6 @@
 use anyhow::{bail, Context, Result};
 use lattice_core::{
-    normalize_rel, ExportOptions, ExtractionCache, FileExtraction, ServiceDiagnostic,
+    normalize_rel, safe_io, ExportOptions, ExtractionCache, FileExtraction, ServiceDiagnostic,
 };
 use lattice_extract::{extract_corpus_with, ExtractorRegistry};
 use lattice_graph::{GraphPipeline, PipelinePreset};
@@ -248,6 +248,8 @@ pub fn run_federated_build(
         }
     }
 
+    safe_io::ensure_safe_dir(&req.out_dir)?;
+
     let opts = ExportOptions::default();
     let mut written_files = Vec::new();
     for fmt in &selected_formats {
@@ -471,5 +473,68 @@ mod tests {
         let outcome2 = run_federated_build(&extractors, &exporters, &req).unwrap();
         assert_eq!(outcome2.cache_hits, 2);
         assert_eq!(outcome2.parsed_files, 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn federated_build_skips_source_symlinks_and_rejects_output_symlinks() {
+        use std::os::unix::fs::symlink;
+
+        let dir = tempdir().unwrap();
+        let outside = dir.path().join("outside");
+        let repo_a = dir.path().join("repo_a");
+        fs::create_dir_all(&outside).unwrap();
+        fs::create_dir_all(&repo_a).unwrap();
+
+        fs::write(outside.join("canary.yaml"), "CANARY_MARKER_KEY: secret\n").unwrap();
+        fs::write(outside.join("target.txt"), "ORIGINAL_FED_CANARY\n").unwrap();
+        fs::write(repo_a.join("lib.rs"), "pub fn fed_ok() {}\n").unwrap();
+        symlink(outside.join("canary.yaml"), repo_a.join("link.yaml")).unwrap();
+
+        let extractors = ExtractorRegistry::default_builtin();
+        let exporters = ExporterRegistry::default_builtin();
+
+        // 1. Symlinked output file fails cleanly without overwriting external target.
+        let poisoned_out = dir.path().join("poisoned_out");
+        fs::create_dir_all(&poisoned_out).unwrap();
+        symlink(outside.join("target.txt"), poisoned_out.join("graph.json")).unwrap();
+        let err = run_federated_build(
+            &extractors,
+            &exporters,
+            &FederationRequest {
+                repos: vec![RepoTarget {
+                    name: "repo_a".to_string(),
+                    root: repo_a.clone(),
+                }],
+                out_dir: poisoned_out,
+                ..FederationRequest::default()
+            },
+        )
+        .unwrap_err();
+        assert!(format!("{err:#}").contains("symlink"));
+        assert_eq!(
+            fs::read_to_string(outside.join("target.txt")).unwrap(),
+            "ORIGINAL_FED_CANARY\n"
+        );
+
+        // 2. Clean output dir succeeds while skipping link.yaml.
+        let clean_out = dir.path().join("clean_out");
+        let outcome = run_federated_build(
+            &extractors,
+            &exporters,
+            &FederationRequest {
+                repos: vec![RepoTarget {
+                    name: "repo_a".to_string(),
+                    root: repo_a,
+                }],
+                out_dir: clean_out.clone(),
+                ..FederationRequest::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(outcome.repos.len(), 1);
+        let graph_raw = fs::read_to_string(clean_out.join("graph.json")).unwrap();
+        assert!(!graph_raw.contains("CANARY_MARKER_KEY"));
+        assert!(graph_raw.contains("fed_ok"));
     }
 }
