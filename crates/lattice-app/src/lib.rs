@@ -21,7 +21,7 @@ pub use watch_adaptive::{
 
 use anyhow::Result;
 use lattice_core::{
-    ExportBundle, ExportOptions, ExtractionCache, GraphDiff, GraphSnapshot, GraphStats,
+    safe_io, ExportBundle, ExportOptions, ExtractionCache, GraphDiff, GraphSnapshot, GraphStats,
     ServiceDescriptor, ServiceDiagnostic, ServiceKind, ServiceRegistry, VerifyContextReport,
     GRAPH_SCHEMA_VERSION,
 };
@@ -289,6 +289,16 @@ impl LatticeApp {
             if !trimmed.is_empty() {
                 selected_formats.insert(trimmed.to_string());
             }
+        }
+
+        if let Ok(rel_out) = req
+            .out_dir
+            .strip_prefix(&req.root)
+            .or_else(|_| req.out_dir.strip_prefix(&root))
+        {
+            safe_io::ensure_safe_dir_under(&root, rel_out)?;
+        } else {
+            safe_io::ensure_safe_dir(&req.out_dir)?;
         }
 
         let opts = ExportOptions::default();
@@ -1193,5 +1203,83 @@ mod tests {
             )
             .unwrap();
         assert_eq!(app.semantic_index_build_count(), 2);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn build_and_export_reject_symlinks_without_leaking_or_overwriting_canaries() {
+        use std::os::unix::fs::symlink;
+
+        let dir = tempdir().unwrap();
+        let outside = dir.path().join("outside");
+        let repo = dir.path().join("repo");
+        fs::create_dir_all(&outside).unwrap();
+        fs::create_dir_all(repo.join(".lattice")).unwrap();
+
+        let canary_yaml = outside.join("canary.yaml");
+        let overwrite_target = outside.join("overwrite_target.txt");
+        let cache_target = outside.join("cache_target.txt");
+        fs::write(&canary_yaml, "CANARY_MARKER_KEY: inert_value\n").unwrap();
+        fs::write(&overwrite_target, "ORIGINAL_CANARY_CONTENT\n").unwrap();
+        fs::write(&cache_target, "ORIGINAL_CACHE_CANARY\n").unwrap();
+
+        fs::write(repo.join("real.rs"), "pub fn safe_fn() {}\n").unwrap();
+        symlink(&canary_yaml, repo.join("link.yaml")).unwrap();
+        symlink(&overwrite_target, repo.join(".lattice/graph.json")).unwrap();
+        symlink(&cache_target, repo.join(".lattice/cache.json")).unwrap();
+
+        let app = LatticeApp::default_builtin().unwrap();
+
+        // 1. Poisoned .lattice/graph.json symlink causes build to fail without overwriting canaries
+        let err = app
+            .build(&BuildRequest {
+                root: repo.clone(),
+                out_dir: repo.join(".lattice"),
+                no_cache: false,
+                preset: PipelinePreset::Default,
+                formats: vec!["json".to_string(), "markdown".to_string()],
+            })
+            .unwrap_err();
+        assert!(format!("{err:#}").contains("symlink"));
+        assert_eq!(
+            fs::read_to_string(&overwrite_target).unwrap(),
+            "ORIGINAL_CANARY_CONTENT\n"
+        );
+        assert_eq!(
+            fs::read_to_string(&cache_target).unwrap(),
+            "ORIGINAL_CACHE_CANARY\n"
+        );
+
+        // 2. Clean .lattice directory succeeds while skipping link.yaml
+        let clean_out = repo.join(".lattice-clean");
+        let outcome = app
+            .build(&BuildRequest {
+                root: repo.clone(),
+                out_dir: clean_out.clone(),
+                no_cache: false,
+                preset: PipelinePreset::Default,
+                formats: vec!["json".to_string(), "markdown".to_string()],
+            })
+            .unwrap();
+        let graph_raw = fs::read_to_string(&outcome.graph_path).unwrap();
+        let report_raw = fs::read_to_string(outcome.report_path.unwrap()).unwrap();
+        assert!(!graph_raw.contains("CANARY_MARKER_KEY"));
+        assert!(!report_raw.contains("CANARY_MARKER_KEY"));
+        assert!(graph_raw.contains("safe_fn"));
+
+        // 3. export_snapshot rejects symlinked output directory
+        let snap = GraphSnapshot::load_json(&outcome.graph_path).unwrap();
+        let linked_export_dir = repo.join("linked_export");
+        symlink(&outside, &linked_export_dir).unwrap();
+        let err = app
+            .export_snapshot(
+                &snap,
+                "markdown",
+                &linked_export_dir,
+                &ExportOptions::default(),
+            )
+            .unwrap_err();
+        assert!(format!("{err:#}").contains("symlink"));
+        assert!(!outside.join("GRAPH_REPORT.md").exists());
     }
 }

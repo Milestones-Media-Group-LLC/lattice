@@ -2,13 +2,12 @@ use crate::exporters::{
     CypherExporter, GraphMlExporter, HtmlExporter, JsonExporter, MarkdownExporter, MermaidExporter,
     ObsidianExporter,
 };
-use anyhow::{anyhow, Context, Result};
+use anyhow::{anyhow, Result};
 use lattice_core::{
-    contract_version_satisfies, ExportBundle, ExportOptions, GraphExporter, GraphSnapshot,
+    contract_version_satisfies, safe_io, ExportBundle, ExportOptions, GraphExporter, GraphSnapshot,
     ServiceBoundary, ServiceDescriptor, ServiceKind, GRAPH_SCHEMA_VERSION,
 };
 use std::collections::BTreeMap;
-use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
@@ -114,28 +113,14 @@ impl ExporterRegistry {
         match bundle {
             ExportBundle::Single { filename, bytes } => {
                 let rel = validate_relative_path(Path::new(filename))?;
-                let target = out_dir.join(rel);
-                if let Some(parent) = target.parent() {
-                    if !parent.as_os_str().is_empty() {
-                        fs::create_dir_all(parent)?;
-                    }
-                }
-                fs::write(&target, bytes)
-                    .with_context(|| format!("failed to write {}", target.display()))?;
+                let target = safe_io::write_file_under_dir(out_dir, rel, bytes)?;
                 Ok(vec![target])
             }
             ExportBundle::Multi(files) => {
                 let mut written = Vec::with_capacity(files.len());
                 for (rel_path, bytes) in files {
                     let rel = validate_relative_path(rel_path)?;
-                    let target = out_dir.join(rel);
-                    if let Some(parent) = target.parent() {
-                        if !parent.as_os_str().is_empty() {
-                            fs::create_dir_all(parent)?;
-                        }
-                    }
-                    fs::write(&target, bytes)
-                        .with_context(|| format!("failed to write {}", target.display()))?;
+                    let target = safe_io::write_file_under_dir(out_dir, rel, bytes)?;
                     written.push(target);
                 }
                 Ok(written)
