@@ -986,6 +986,7 @@ mod tests {
         let outside_graph_str = outside_graph.display().to_string();
         let inside_graph_str = graph_path.display().to_string();
 
+        #[cfg_attr(not(unix), allow(unused_mut))]
         let mut bad_calls = vec![
             // BuildToolsModule
             (
