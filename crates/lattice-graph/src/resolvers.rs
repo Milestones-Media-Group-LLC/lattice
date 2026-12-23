@@ -1,6 +1,6 @@
 use crate::index::GraphIndex;
 use lattice_core::{
-    normalize_rel, Confidence, EdgeKind, NodeKind, PendingRef, ServiceDescriptor, ServiceKind,
+    normalize_rel, Confidence, EdgeKind, PendingRef, ServiceDescriptor, ServiceKind,
     GRAPH_SCHEMA_VERSION,
 };
 
@@ -139,27 +139,6 @@ fn resolve_relative_path(source_file: &str, rel_target: &str) -> String {
     parts.join("/")
 }
 
-fn unique_suffix_match(idx: &GraphIndex, suffix: &str) -> Option<String> {
-    let norm = normalize_rel(suffix);
-    if norm.is_empty() {
-        return None;
-    }
-    let slash_suffix = format!("/{norm}");
-    let mut matches: Vec<&str> = idx
-        .file_id_by_path
-        .iter()
-        .filter(|(p, _)| *p == &norm || p.ends_with(&slash_suffix))
-        .map(|(_, id)| id.as_str())
-        .collect();
-    matches.sort_unstable();
-    matches.dedup();
-    if matches.len() == 1 {
-        Some(matches[0].to_string())
-    } else {
-        None
-    }
-}
-
 fn resolve_exact_or_suffix(
     idx: &GraphIndex,
     cand: &str,
@@ -174,9 +153,9 @@ fn resolve_exact_or_suffix(
             resolver: "lang_aware",
         });
     }
-    if let Some(id) = unique_suffix_match(idx, cand) {
+    if let Some(id) = idx.unique_file_by_suffix(cand) {
         return Some(ResolvedRef {
-            target_id: id,
+            target_id: id.to_string(),
             confidence: Confidence::Inferred,
             score: suffix_score,
             resolver: "lang_aware",
@@ -202,9 +181,9 @@ fn resolve_dart(pref: &PendingRef, idx: &GraphIndex) -> Option<ResolvedRef> {
                 resolver: "lang_aware",
             });
         }
-        if let Some(id) = unique_suffix_match(idx, &pkg_lib) {
+        if let Some(id) = idx.unique_file_by_suffix(&pkg_lib) {
             return Some(ResolvedRef {
-                target_id: id,
+                target_id: id.to_string(),
                 confidence: Confidence::Extracted,
                 score: 0.96,
                 resolver: "lang_aware",
@@ -219,17 +198,17 @@ fn resolve_dart(pref: &PendingRef, idx: &GraphIndex) -> Option<ResolvedRef> {
                 resolver: "lang_aware",
             });
         }
-        if let Some(id) = unique_suffix_match(idx, &lib_rel) {
+        if let Some(id) = idx.unique_file_by_suffix(&lib_rel) {
             return Some(ResolvedRef {
-                target_id: id,
+                target_id: id.to_string(),
                 confidence: Confidence::Inferred,
                 score: 0.85,
                 resolver: "lang_aware",
             });
         }
-        if let Some(id) = unique_suffix_match(idx, rel) {
+        if let Some(id) = idx.unique_file_by_suffix(rel) {
             return Some(ResolvedRef {
-                target_id: id,
+                target_id: id.to_string(),
                 confidence: Confidence::Inferred,
                 score: 0.85,
                 resolver: "lang_aware",
@@ -283,17 +262,17 @@ fn resolve_rust_module_candidates(
         }
     }
 
-    if let Some(id) = unique_suffix_match(idx, &file_cand) {
+    if let Some(id) = idx.unique_file_by_suffix(&file_cand) {
         return Some(ResolvedRef {
-            target_id: id,
+            target_id: id.to_string(),
             confidence: Confidence::Inferred,
             score: 0.85,
             resolver: "lang_aware",
         });
     }
-    if let Some(id) = unique_suffix_match(idx, &mod_cand) {
+    if let Some(id) = idx.unique_file_by_suffix(&mod_cand) {
         return Some(ResolvedRef {
-            target_id: id,
+            target_id: id.to_string(),
             confidence: Confidence::Inferred,
             score: 0.85,
             resolver: "lang_aware",
@@ -422,9 +401,9 @@ fn resolve_js_ts(pref: &PendingRef, idx: &GraphIndex) -> Option<ResolvedRef> {
         }
     }
     for cand in &candidates {
-        if let Some(id) = unique_suffix_match(idx, cand) {
+        if let Some(id) = idx.unique_file_by_suffix(cand) {
             return Some(ResolvedRef {
-                target_id: id,
+                target_id: id.to_string(),
                 confidence: Confidence::Inferred,
                 score: 0.85,
                 resolver: "lang_aware",
@@ -481,9 +460,9 @@ fn resolve_python(pref: &PendingRef, idx: &GraphIndex) -> Option<ResolvedRef> {
         }
         if let Some((parent, _)) = mod_path.rsplit_once('/') {
             for cand in [format!("{parent}.py"), format!("{parent}/__init__.py")] {
-                if let Some(id) = unique_suffix_match(idx, &cand) {
+                if let Some(id) = idx.unique_file_by_suffix(&cand) {
                     return Some(ResolvedRef {
-                        target_id: id,
+                        target_id: id.to_string(),
                         confidence: Confidence::Inferred,
                         score: 0.85,
                         resolver: "lang_aware",
@@ -511,36 +490,18 @@ fn resolve_go(pref: &PendingRef, idx: &GraphIndex) -> Option<ResolvedRef> {
         return None;
     }
 
-    if let Some(id) = unique_suffix_match(idx, &format!("{target}.go")) {
+    if let Some(id) = idx.unique_file_by_suffix(&format!("{target}.go")) {
         return Some(ResolvedRef {
-            target_id: id,
+            target_id: id.to_string(),
             confidence: Confidence::Inferred,
             score: 0.85,
             resolver: "lang_aware",
         });
     }
 
-    let suffix_dir = format!("/{target}");
-    let mut pkg_files: Vec<&str> = idx
-        .file_id_by_path
-        .iter()
-        .filter_map(|(path, id)| {
-            if !path.ends_with(".go") || path.ends_with("_test.go") {
-                return None;
-            }
-            let dir = path.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
-            if dir == target || dir.ends_with(&suffix_dir) {
-                Some(id.as_str())
-            } else {
-                None
-            }
-        })
-        .collect();
-    pkg_files.sort_unstable();
-    pkg_files.dedup();
-    if pkg_files.len() == 1 {
+    if let Some(id) = idx.unique_go_file_by_dir_suffix(target) {
         return Some(ResolvedRef {
-            target_id: pkg_files[0].to_string(),
+            target_id: id.to_string(),
             confidence: Confidence::Inferred,
             score: 0.85,
             resolver: "lang_aware",
@@ -637,26 +598,15 @@ impl RefResolver for FederatedRepoResolver {
         if let Some((repo, rest)) = target.split_once(':') {
             let rest = rest.trim_start_matches(':');
             if !repo.is_empty() && !rest.is_empty() && !repo.contains('/') {
-                let mut file_hits: Vec<&str> = idx
-                    .nodes()
-                    .iter()
-                    .filter(|n| {
-                        matches!(n.kind, NodeKind::File | NodeKind::Document)
-                            && n.meta.get("repo").and_then(|v| v.as_str()) == Some(repo)
-                            && (n.source_file == rest
-                                || n.source_file.ends_with(&format!("/{rest}")))
-                    })
-                    .map(|n| n.id.as_str())
-                    .collect();
-                file_hits.sort_unstable();
-                file_hits.dedup();
-                if file_hits.len() == 1 && file_hits[0] != pref.from_id {
-                    return Some(ResolvedRef {
-                        target_id: file_hits[0].to_string(),
-                        confidence: Confidence::Extracted,
-                        score: 0.95,
-                        resolver: "federated",
-                    });
+                if let Some(id) = idx.unique_repo_file_by_suffix(repo, rest) {
+                    if id != pref.from_id {
+                        return Some(ResolvedRef {
+                            target_id: id.to_string(),
+                            confidence: Confidence::Extracted,
+                            score: 0.95,
+                            resolver: "federated",
+                        });
+                    }
                 }
 
                 if let Some(cands) = idx.symbol_ids_by_label(rest) {
@@ -681,10 +631,10 @@ impl RefResolver for FederatedRepoResolver {
                     }
                 }
 
-                if let Some(id) = unique_suffix_match(idx, rest) {
+                if let Some(id) = idx.unique_file_by_suffix(rest) {
                     if id != pref.from_id {
                         return Some(ResolvedRef {
-                            target_id: id,
+                            target_id: id.to_string(),
                             confidence: Confidence::Inferred,
                             score: 0.82,
                             resolver: "federated",
@@ -700,35 +650,23 @@ impl RefResolver for FederatedRepoResolver {
         }
 
         if let Some((repo, rest)) = target.split_once('/') {
-            let mut repo_file_hits: Vec<&str> = idx
-                .nodes()
-                .iter()
-                .filter(|n| {
-                    matches!(n.kind, NodeKind::File | NodeKind::Document)
-                        && n.meta.get("repo").and_then(|v| v.as_str()) == Some(repo)
-                        && (n.source_file == rest
-                            || n.source_file == target
-                            || n.source_file.ends_with(&format!("/{rest}")))
-                })
-                .map(|n| n.id.as_str())
-                .collect();
-            repo_file_hits.sort_unstable();
-            repo_file_hits.dedup();
-            if repo_file_hits.len() == 1 && repo_file_hits[0] != pref.from_id {
-                return Some(ResolvedRef {
-                    target_id: repo_file_hits[0].to_string(),
-                    confidence: Confidence::Extracted,
-                    score: 0.95,
-                    resolver: "federated",
-                });
+            if let Some(id) = idx.unique_repo_file_by_suffix(repo, rest) {
+                if id != pref.from_id {
+                    return Some(ResolvedRef {
+                        target_id: id.to_string(),
+                        confidence: Confidence::Extracted,
+                        score: 0.95,
+                        resolver: "federated",
+                    });
+                }
             }
         }
 
         if target.contains('/') {
-            if let Some(id) = unique_suffix_match(idx, target) {
+            if let Some(id) = idx.unique_file_by_suffix(target) {
                 if id != pref.from_id {
                     return Some(ResolvedRef {
-                        target_id: id,
+                        target_id: id.to_string(),
                         confidence: Confidence::Inferred,
                         score: 0.85,
                         resolver: "federated",
@@ -772,10 +710,10 @@ impl RefResolver for HeuristicResolver {
 
         // 2. Suffix path match for relative imports like `foo/bar.proto` or `models/user`
         if pref.target_name.contains('/') {
-            if let Some(fid) = unique_suffix_match(idx, &pref.target_name) {
+            if let Some(fid) = idx.unique_file_by_suffix(&pref.target_name) {
                 if fid != pref.from_id {
                     return Some(ResolvedRef {
-                        target_id: fid,
+                        target_id: fid.to_string(),
                         confidence: Confidence::Extracted,
                         score: 0.95,
                         resolver: "heuristic",
@@ -854,7 +792,7 @@ impl RefResolver for HeuristicResolver {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lattice_core::{file_node_id, symbol_node_id, Edge, FileExtraction, Node};
+    use lattice_core::{file_node_id, symbol_node_id, Edge, FileExtraction, Node, NodeKind};
     use serde_json::json;
     use std::collections::BTreeMap;
 
@@ -1299,5 +1237,200 @@ mod tests {
                 && e.target == file_node_id("web/styles/app.css")
                 && e.relation == EdgeKind::Imports
         }));
+    }
+
+    #[test]
+    fn lang_aware_go_resolves_unique_dir_suffix_and_skips_ambiguous_or_test_files() {
+        let idx = GraphIndex::build(&[
+            ext(
+                "cmd/server/main.go",
+                "go",
+                vec![file_node("cmd/server/main.go", "go")],
+            ),
+            ext(
+                "internal/auth/auth.go",
+                "go",
+                vec![file_node("internal/auth/auth.go", "go")],
+            ),
+            ext(
+                "internal/auth/auth_test.go",
+                "go",
+                vec![file_node("internal/auth/auth_test.go", "go")],
+            ),
+            ext(
+                "internal/store/a.go",
+                "go",
+                vec![file_node("internal/store/a.go", "go")],
+            ),
+            ext(
+                "internal/store/b.go",
+                "go",
+                vec![file_node("internal/store/b.go", "go")],
+            ),
+        ]);
+
+        // Single non-test `.go` file in `internal/auth` resolves via directory suffix.
+        let hit = LangAwareResolver
+            .resolve(
+                &PendingRef {
+                    from_id: file_node_id("cmd/server/main.go"),
+                    target_name: "\"internal/auth\"".into(),
+                    relation: EdgeKind::Imports,
+                    source_file: "cmd/server/main.go".into(),
+                    line: 3,
+                },
+                &idx,
+            )
+            .unwrap();
+        assert_eq!(hit.target_id, file_node_id("internal/auth/auth.go"));
+        assert_eq!(hit.confidence, Confidence::Inferred);
+
+        // Multiple non-test `.go` files in `internal/store` remain ambiguous in LangAwareResolver.
+        assert!(LangAwareResolver
+            .resolve(
+                &PendingRef {
+                    from_id: file_node_id("cmd/server/main.go"),
+                    target_name: "\"internal/store\"".into(),
+                    relation: EdgeKind::Imports,
+                    source_file: "cmd/server/main.go".into(),
+                    line: 4,
+                },
+                &idx,
+            )
+            .is_none());
+    }
+
+    #[test]
+    fn federated_resolver_handles_repo_colon_and_repo_slash_paths() {
+        let mut n_a = file_node("src/lib.rs", "rust");
+        n_a.meta.insert("repo".into(), json!("alpha_repo"));
+        let mut n_b = file_node("services/api.rs", "rust");
+        n_b.meta.insert("repo".into(), json!("beta_repo"));
+        n_b.id = "file:beta_repo/services/api.rs".to_string();
+        let mut n_dup1 = file_node("a/shared.rs", "rust");
+        n_dup1.meta.insert("repo".into(), json!("beta_repo"));
+        n_dup1.id = "file:beta_repo/a/shared.rs".to_string();
+        let mut n_dup2 = file_node("b/shared.rs", "rust");
+        n_dup2.meta.insert("repo".into(), json!("beta_repo"));
+        n_dup2.id = "file:beta_repo/b/shared.rs".to_string();
+
+        let idx = GraphIndex::build(&[
+            ext("src/lib.rs", "rust", vec![n_a.clone()]),
+            ext("beta_repo/services/api.rs", "rust", vec![n_b.clone()]),
+            ext("beta_repo/a/shared.rs", "rust", vec![n_dup1]),
+            ext("beta_repo/b/shared.rs", "rust", vec![n_dup2]),
+        ]);
+
+        // `repo:path` resolves via repo-scoped suffix map.
+        let by_colon = FederatedRepoResolver
+            .resolve(
+                &PendingRef {
+                    from_id: n_a.id.clone(),
+                    target_name: "beta_repo:services/api.rs".into(),
+                    relation: EdgeKind::Imports,
+                    source_file: "src/lib.rs".into(),
+                    line: 2,
+                },
+                &idx,
+            )
+            .unwrap();
+        assert_eq!(by_colon.target_id, n_b.id);
+        assert_eq!(by_colon.confidence, Confidence::Extracted);
+        assert_eq!(by_colon.score, 0.95);
+
+        // `repo/path` resolves via repo-scoped suffix map.
+        let by_slash = FederatedRepoResolver
+            .resolve(
+                &PendingRef {
+                    from_id: n_a.id.clone(),
+                    target_name: "beta_repo/api.rs".into(),
+                    relation: EdgeKind::Imports,
+                    source_file: "src/lib.rs".into(),
+                    line: 3,
+                },
+                &idx,
+            )
+            .unwrap();
+        assert_eq!(by_slash.target_id, n_b.id);
+        assert_eq!(by_slash.confidence, Confidence::Extracted);
+
+        // Ambiguous suffix inside the same repo does not resolve.
+        assert!(FederatedRepoResolver
+            .resolve(
+                &PendingRef {
+                    from_id: n_a.id.clone(),
+                    target_name: "beta_repo:shared.rs".into(),
+                    relation: EdgeKind::Imports,
+                    source_file: "src/lib.rs".into(),
+                    line: 4,
+                },
+                &idx,
+            )
+            .is_none());
+
+        // Self-edge is excluded.
+        assert!(FederatedRepoResolver
+            .resolve(
+                &PendingRef {
+                    from_id: n_b.id,
+                    target_name: "beta_repo:services/api.rs".into(),
+                    relation: EdgeKind::Imports,
+                    source_file: "services/api.rs".into(),
+                    line: 1,
+                },
+                &idx,
+            )
+            .is_none());
+    }
+
+    #[test]
+    fn reference_resolution_scales_near_linearly_not_quadratically() {
+        use std::time::Instant;
+
+        fn measure_resolution(num_files: usize) -> std::time::Duration {
+            let mut exts = Vec::with_capacity(num_files);
+            let mut refs = Vec::with_capacity(num_files * 6);
+            for i in 0..num_files {
+                let dir = i / 20;
+                let path = format!("src/mod_{dir}/file_{i}.ts");
+                let fid = file_node_id(&path);
+                let mut node = file_node(&path, "typescript");
+                node.meta.insert("repo".into(), json!("mono"));
+                exts.push(ext(&path, "typescript", vec![node]));
+                for k in 0..6 {
+                    // Mix unresolved relative imports (forces all 9 TS suffix candidates)
+                    // and federated-looking slash paths.
+                    refs.push(PendingRef {
+                        from_id: fid.clone(),
+                        target_name: format!("./missing_{i}_{k}"),
+                        relation: EdgeKind::Imports,
+                        source_file: path.clone(),
+                        line: k + 1,
+                    });
+                }
+            }
+            let idx = GraphIndex::build(&exts);
+            let start = Instant::now();
+            for pref in &refs {
+                let _ = LangAwareResolver.resolve(pref, &idx);
+                let _ = FederatedRepoResolver.resolve(pref, &idx);
+                let _ = HeuristicResolver.resolve(pref, &idx);
+            }
+            start.elapsed()
+        }
+
+        // Warm up allocator / caches.
+        let _ = measure_resolution(100);
+        let t_small = measure_resolution(400);
+        let t_large = measure_resolution(1600);
+
+        // 4x files and 4x refs: O(R * F) quadratic would be ~16x; linear O(R) is ~4x.
+        // Allow generous CI headroom (< 9x) while reliably catching any O(R * F) regression.
+        let ratio = t_large.as_secs_f64() / t_small.as_secs_f64().max(1e-6);
+        assert!(
+            ratio < 9.0,
+            "expected near-linear scaling for 4x input (400 -> 1600 files), got {ratio:.2}x \
+             (small={t_small:?}, large={t_large:?})"
+        );
     }
 }
