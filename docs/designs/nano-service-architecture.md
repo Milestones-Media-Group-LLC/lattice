@@ -25,7 +25,7 @@
 ├──────────────────────────────────────────────────────────────────────────────┤
 │ L2 — Orchestration Host & Thin CLI Shell                                     │
 │  • `lattice-app`: `LatticeApp`, `CachedGraphHost`, 9 `McpToolModule`s (19)   │
-│    plus `watch`/`watch_adaptive`, `federation`, `scip_runner`, `pr_impact`   │
+│    plus `watch`, `federation`, `scip_runner`, `pr_impact`                    │
 │  • `lattice-cli`: thin `clap` shell delegating to `LatticeApp` / `McpHttp`   │
 ├──────────────────────────────────────────────────────────────────────────────┤
 │ L1 — Isolated Domain Nano-Services (depend ONLY on L0 `lattice-core`; INV-04)│
@@ -113,7 +113,7 @@ Files: [`crates/lattice-mcp/src/lib.rs`](../../crates/lattice-mcp/src/lib.rs), [
 
 ### `L2`: `lattice-app` & `lattice-cli` — Composition Host & Thin CLI
 
-Files: [`crates/lattice-app/src/lib.rs`](../../crates/lattice-app/src/lib.rs), [`mcp_modules.rs`](../../crates/lattice-app/src/mcp_modules.rs), [`verify_context.rs`](../../crates/lattice-app/src/verify_context.rs), [`watch_adaptive.rs`](../../crates/lattice-app/src/watch_adaptive.rs), [`scip_runner.rs`](../../crates/lattice-app/src/scip_runner.rs), [`pr_impact.rs`](../../crates/lattice-app/src/pr_impact.rs), [`crates/lattice-cli/src/main.rs`](../../crates/lattice-cli/src/main.rs)
+Files: [`crates/lattice-app/src/lib.rs`](../../crates/lattice-app/src/lib.rs), [`mcp_modules.rs`](../../crates/lattice-app/src/mcp_modules.rs), [`verify_context.rs`](../../crates/lattice-app/src/verify_context.rs), [`watch.rs`](../../crates/lattice-app/src/watch.rs), [`scip_runner.rs`](../../crates/lattice-app/src/scip_runner.rs), [`pr_impact.rs`](../../crates/lattice-app/src/pr_impact.rs), [`crates/lattice-cli/src/main.rs`](../../crates/lattice-cli/src/main.rs)
 
 - **`LatticeApp`:** Wires `ExtractorRegistry`, `GraphPipeline`, `DefaultDiffStrategy`, `ExporterRegistry`, `McpServer` (`stdio` + `http` descriptors), and 9 `McpToolModule` plugins into a unified [`ServiceRegistry`](../../crates/lattice-core/src/service.rs) validated against `GRAPH_SCHEMA_VERSION`.
 - **`CachedGraphHost`:** Thread-safe in-memory `Arc<QueryEngine>` cache keyed by `(canonical_path, modified_time, byte_length)`. Automatically reloads `graph.json` when modified on disk and invalidates explicitly after `LatticeApp::build`.
@@ -127,7 +127,7 @@ Files: [`crates/lattice-app/src/lib.rs`](../../crates/lattice-app/src/lib.rs), [
   7. `SemanticToolsModule` (`mcp.tools.semantic`): `lattice_search`
   8. `PrImpactToolsModule` (`mcp.tools.pr_impact`): `lattice_pr_impact`
   9. `ScipToolsModule` (`mcp.tools.scip`): `lattice_scip`
-- **Watch Modes — [`watch.rs`](../../crates/lattice-app/src/watch.rs) & [`watch_adaptive.rs`](../../crates/lattice-app/src/watch_adaptive.rs):** Pure-std debounced polling (`WatchConfig`) plus `AdaptiveDirTreeBackend` + exponential backoff (`AdaptiveWatchConfig`, skipping unchanged directory walks via parent dir nanosecond mtime caching), exposed as `LatticeApp::watch` / `LatticeApp::watch_adaptive`.
+- **Watch Modes — [`watch.rs`](../../crates/lattice-app/src/watch.rs):** Pure-std debounced polling (`WatchConfig` / `PollingWatchBackend`) plus `AdaptiveDirTreeBackend` + exponential backoff (`AdaptiveWatchConfig`, skipping unchanged directory walks via parent dir nanosecond mtime caching), exposed as `LatticeApp::watch` / `LatticeApp::watch_adaptive`.
 - **SCIP Indexer Orchestrator — [`scip_runner.rs`](../../crates/lattice-app/src/scip_runner.rs):** Discovers `Cargo.toml`, `pubspec.yaml`, `go.mod`, `tsconfig.json`/`package.json`, and Python markers up to depth 2, checks `PATH` binaries (`rust-analyzer`, `scip-dart`, `scip-go`, `scip-typescript`, `scip-python`), optionally executes indexers, and merges `.scip` outputs into `<out_dir>/index.scip` (`LatticeApp::scip_run`, CLI `lattice scip`, MCP `lattice_scip`).
 - **PR Blast-Radius Reporter — [`pr_impact.rs`](../../crates/lattice-app/src/pr_impact.rs):** Computes diff + reverse-BFS blast radius, cross-boundary delta, new import cycles, touched vs impacted repos, `Low`/`Medium`/`High` risk classification, and GitHub-flavored Markdown PR review tables (`LatticeApp::pr_impact`, CLI `lattice pr-impact`, MCP `lattice_pr_impact`).
 - **Monorepo Federation — [`federation.rs`](../../crates/lattice-app/src/federation.rs):** `discover_monorepo_subrepos` (`.gitrepo` markers) or `parse_repo_spec` (`name=path`) feed `run_federated_build`, which prefixes node IDs, `package_root`, and `manifest_path` per repo, stamps `meta.repo`, shares `out_dir/cache.json`, and runs `ManifestRefResolver` + `FederatedRepoResolver`.
