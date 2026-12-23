@@ -94,6 +94,9 @@ impl WatchBackend for PollingWatchBackend {
     }
 }
 
+type FileFingerprintMap = BTreeMap<String, (u64, u128)>;
+type CachedScanResult = (FileFingerprintMap, ScanMetrics);
+
 #[derive(Debug, Clone, Default)]
 pub struct AdaptiveDirTreeBackend {
     dir_mtimes: BTreeMap<PathBuf, u128>,
@@ -106,7 +109,7 @@ impl AdaptiveDirTreeBackend {
         Self::default()
     }
 
-    fn try_cached_scan(&self, root: &Path) -> Option<(BTreeMap<String, (u64, u128)>, ScanMetrics)> {
+    fn try_cached_scan(&self, root: &Path) -> Option<CachedScanResult> {
         if !self.initialized || self.dir_mtimes.is_empty() || !self.dir_mtimes.contains_key(root) {
             return None;
         }

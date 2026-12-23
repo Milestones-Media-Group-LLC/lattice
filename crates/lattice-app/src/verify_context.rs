@@ -216,7 +216,6 @@ fn extract_md_links(input: &str) -> Vec<String> {
             }
             if depth == 0 && end > start {
                 let target = input[start..end]
-                    .trim()
                     .split_whitespace()
                     .next()
                     .unwrap_or("")

@@ -54,12 +54,10 @@ fn unquote_css_string(raw: &str) -> &str {
 
 fn direct_child_by_kind<'a>(node: TsNode<'a>, kind: &str) -> Option<TsNode<'a>> {
     let mut cursor = node.walk();
-    for child in node.named_children(&mut cursor) {
-        if child.kind() == kind {
-            return Some(child);
-        }
-    }
-    None
+    let found = node
+        .named_children(&mut cursor)
+        .find(|&child| child.kind() == kind);
+    found
 }
 
 fn extract_call_first_arg(call: TsNode<'_>, source: &[u8]) -> Option<String> {
@@ -166,9 +164,7 @@ fn extract_layer_name(at_rule: TsNode<'_>, source: &[u8]) -> Option<String> {
     {
         return None;
     }
-    if direct_child_by_kind(at_rule, "block").is_none() {
-        return None;
-    }
+    direct_child_by_kind(at_rule, "block")?;
     let mut cursor = at_rule.walk();
     for child in at_rule.named_children(&mut cursor) {
         match child.kind() {

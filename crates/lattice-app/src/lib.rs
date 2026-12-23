@@ -80,6 +80,8 @@ struct EngineCacheEntry {
     semantic_index: Arc<OnceLock<Arc<SemanticIndex>>>,
 }
 
+type CachedEngineHandle = (Arc<QueryEngine>, Arc<OnceLock<Arc<SemanticIndex>>>);
+
 /// In-memory `graph.json` query cache keyed by canonical path, file length, and modification time.
 #[derive(Default)]
 pub struct CachedGraphHost {
@@ -93,10 +95,7 @@ impl CachedGraphHost {
         Self::default()
     }
 
-    fn load_entry(
-        &self,
-        path: &Path,
-    ) -> Result<(Arc<QueryEngine>, Arc<OnceLock<Arc<SemanticIndex>>>)> {
+    fn load_entry(&self, path: &Path) -> Result<CachedEngineHandle> {
         let canonical = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
         let meta = fs::metadata(&canonical).ok();
         let modified = meta.as_ref().and_then(|m| m.modified().ok());
@@ -696,8 +695,11 @@ mod tests {
             .any(|d| d.id == "mcp.tools.federation"));
     }
 
+    type TestScipOccurrence<'a> = (i32, &'a str, i32);
+    type TestScipDoc<'a> = (&'a str, &'a [TestScipOccurrence<'a>]);
+
     /// Minimal protobuf writer for an `index.scip` (official field numbers) used only in tests.
-    fn scip_bytes(docs: &[(&str, &[(i32, &str, i32)])]) -> Vec<u8> {
+    fn scip_bytes(docs: &[TestScipDoc<'_>]) -> Vec<u8> {
         fn varint(mut v: u64, out: &mut Vec<u8>) {
             while v >= 0x80 {
                 out.push((v as u8) | 0x80);

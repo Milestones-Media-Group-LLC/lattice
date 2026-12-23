@@ -279,7 +279,7 @@ fn run() -> Result<ExitCode> {
         } => {
             let root = path.canonicalize().unwrap_or(path);
             let out_dir = out.unwrap_or_else(|| root.join(".lattice"));
-            let preset = PipelinePreset::from_str(&preset)?;
+            let preset: PipelinePreset = preset.parse()?;
             if html {
                 format.push("html".to_string());
             }
@@ -599,7 +599,7 @@ fn run() -> Result<ExitCode> {
                 root,
                 out_dir,
                 no_cache: false,
-                preset: PipelinePreset::from_str(&preset)?,
+                preset: preset.parse()?,
                 formats: format,
             };
             let json = cli.json;
@@ -671,7 +671,7 @@ fn run() -> Result<ExitCode> {
                     repos,
                     out_dir: out_dir.clone(),
                     use_cache: !no_cache,
-                    preset: PipelinePreset::from_str(&preset)?,
+                    preset: preset.parse()?,
                     formats: format,
                     html,
                 },
@@ -755,7 +755,7 @@ fn run() -> Result<ExitCode> {
             let out_dir = out.unwrap_or_else(|| root.join(".lattice"));
             let languages = lang
                 .iter()
-                .map(|s| ScipLanguage::from_str(s))
+                .map(|s| s.parse::<ScipLanguage>())
                 .collect::<Result<Vec<_>>>()?;
             let report = app.scip_run(&ScipRunRequest {
                 root,
