@@ -832,7 +832,7 @@ impl RefResolver for HeuristicResolver {
         if matches!(pref.relation, EdgeKind::Imports) {
             let leaf = pref
                 .target_name
-                .rsplit(|c| c == '/' || c == '.' || c == ':')
+                .rsplit(['/', '.', ':'])
                 .find(|s| !s.is_empty())
                 .unwrap_or(&pref.target_name);
             if let Some(fids) = idx.file_ids_by_stem(leaf) {
