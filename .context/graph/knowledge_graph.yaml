@@ -114,7 +114,6 @@ nodes:
       - crates/lattice-app/src/verify_context.rs
       - crates/lattice-app/src/federation.rs
       - crates/lattice-app/src/watch.rs
-      - crates/lattice-app/src/watch_adaptive.rs
       - crates/lattice-app/src/scip_runner.rs
       - crates/lattice-app/src/pr_impact.rs
     related: [lattice_core, lattice_extract, lattice_graph, lattice_report, lattice_mcp, lattice_cli]
@@ -122,7 +121,6 @@ nodes:
       - crates/lattice-app/src/lib.rs
       - crates/lattice-app/src/federation.rs
       - crates/lattice-app/src/watch.rs
-      - crates/lattice-app/src/watch_adaptive.rs
       - crates/lattice-app/src/scip_runner.rs
       - crates/lattice-app/src/pr_impact.rs
     contracts: [service_contracts, app_composition_shell, mcp_stdio_protocol, monorepo_federation, watch_mode, scip_orchestration, adaptive_watch_and_lod_ui, http_mcp_and_pr_impact]

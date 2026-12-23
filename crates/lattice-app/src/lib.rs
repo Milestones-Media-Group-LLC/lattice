@@ -5,7 +5,8 @@ pub mod pr_impact;
 pub mod scip_runner;
 pub mod verify_context;
 pub mod watch;
-pub mod watch_adaptive;
+/// Backwards-compatibility alias for the unified [`watch`] module.
+pub use watch as watch_adaptive;
 
 pub use federation::{FederationOutcome, FederationRequest, RepoTarget};
 pub use lattice_graph::{PipelinePreset, SemanticSearchHit, SemanticSearchOptions};
@@ -14,9 +15,9 @@ pub use path_guard::WorkspacePathGuard;
 pub use pr_impact::{ImpactedSymbol, PrImpactReport, PrImpactRequest, RiskLevel};
 pub use scip_runner::{ScipIndexerPlan, ScipLanguage, ScipRunReport, ScipRunRequest};
 pub use verify_context::run_verify_context;
-pub use watch::{WatchConfig, WatchEvent};
-pub use watch_adaptive::{
+pub use watch::{
     AdaptiveDirTreeBackend, AdaptiveWatchConfig, PollingWatchBackend, ScanMetrics, WatchBackend,
+    WatchConfig, WatchEvent,
 };
 
 use anyhow::Result;
@@ -461,7 +462,7 @@ impl LatticeApp {
         backend: &mut dyn WatchBackend,
         on_event: impl FnMut(&WatchEvent) -> bool,
     ) -> Result<usize> {
-        watch_adaptive::run_watch_with_backend(self, req, cfg, backend, on_event)
+        watch::run_watch_with_backend(self, req, cfg, backend, on_event)
     }
 
     /// Deterministic BM25 + structural-centrality semantic search over a persisted `graph.json`.
