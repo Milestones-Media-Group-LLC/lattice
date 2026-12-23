@@ -174,7 +174,7 @@ tasks:
       - crates/lattice-mcp/src/http.rs
       - crates/lattice-app/src/lib.rs
       - crates/lattice-app/src/federation.rs
-      - crates/lattice-app/src/watch_adaptive.rs
+      - crates/lattice-app/src/watch.rs
       - crates/lattice-app/src/scip_runner.rs
       - crates/lattice-app/src/pr_impact.rs
       - crates/lattice-app/src/mcp_modules.rs
