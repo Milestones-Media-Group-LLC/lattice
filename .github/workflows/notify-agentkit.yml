@@ -1,9 +1,15 @@
-name: "Notify NFRD on Lattice Push"
+name: "Notify NFRD on Lattice Release"
 
 on:
-  push:
-    branches: [integration]
+  release:
+    types: [published]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to dispatch (defaults to latest published tag)"
+        required: false
+        type: string
+        default: ""
 
 concurrency:
   group: notify-agentkit-${{ github.ref }}
@@ -49,8 +55,9 @@ jobs:
           DISPATCH_TOKEN: ${{ steps.creds.outputs.mode == 'app' && steps.app_token.outputs.token || secrets.MONOREPO_SYNC_TOKEN }}
           TARGET_REPO: "Milestones-Media-Group-LLC/NFRD"
           SHA: ${{ github.sha }}
+          EVENT_TAG: ${{ github.event.release.tag_name || '' }}
+          INPUT_TAG: ${{ inputs.tag || '' }}
           REF: ${{ github.ref }}
-          BRANCH: ${{ github.ref_name }}
         run: |
           set -euo pipefail
           if [ "$CRED_MODE" = "none" ]; then
@@ -58,11 +65,17 @@ jobs:
             exit 0
           fi
 
+          TAG="${INPUT_TAG:-$EVENT_TAG}"
+          if [ -z "$TAG" ]; then
+            echo "::error::No release tag provided for lattice-updated dispatch." >&2
+            exit 1
+          fi
+
           export GH_TOKEN="$DISPATCH_TOKEN"
           gh api "repos/${TARGET_REPO}/dispatches" \
             -f event_type=lattice-updated \
+            -f "client_payload[tag]=${TAG}" \
             -f "client_payload[sha]=${SHA}" \
-            -f "client_payload[ref]=${REF}" \
-            -f "client_payload[branch]=${BRANCH}"
+            -f "client_payload[ref]=refs/tags/${TAG}"
 
-          echo "Dispatched lattice-updated (${BRANCH}@${SHA:0:7}) -> ${TARGET_REPO}"
+          echo "Dispatched lattice-updated (${TAG} @ ${SHA:0:7}) -> ${TARGET_REPO}"
