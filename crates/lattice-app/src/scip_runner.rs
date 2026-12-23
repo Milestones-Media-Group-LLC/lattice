@@ -1,5 +1,5 @@
 use anyhow::{bail, Context, Result};
-use lattice_core::normalize_rel;
+use lattice_core::{normalize_rel, safe_io};
 use lattice_extract::decode_scip_index;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -168,7 +168,7 @@ pub fn merge_scip_index_files(inputs: &[PathBuf], merged_out: &Path) -> Result<u
     let mut merged_bytes = Vec::new();
 
     for input_path in inputs {
-        let bytes = fs::read(input_path)
+        let bytes = safe_io::read_non_symlink_bytes(input_path)
             .with_context(|| format!("failed to read SCIP index {}", input_path.display()))?;
         let index = decode_scip_index(&bytes)
             .with_context(|| format!("failed to decode SCIP index {}", input_path.display()))?;
@@ -185,18 +185,7 @@ pub fn merge_scip_index_files(inputs: &[PathBuf], merged_out: &Path) -> Result<u
         );
     }
 
-    if let Some(parent) = merged_out.parent() {
-        if !parent.as_os_str().is_empty() {
-            fs::create_dir_all(parent).with_context(|| {
-                format!(
-                    "failed to create output directory for merged SCIP index {}",
-                    parent.display()
-                )
-            })?;
-        }
-    }
-
-    fs::write(merged_out, &merged_bytes).with_context(|| {
+    safe_io::write_file_atomic(merged_out, &merged_bytes).with_context(|| {
         format!(
             "failed to write merged SCIP index to {}",
             merged_out.display()
@@ -228,6 +217,10 @@ pub fn run_plans_with_dir(
         });
     }
 
+    let root_canonical = fs::canonicalize(root).ok();
+    ensure_safe_output_dir(root, root_canonical.as_deref(), out_dir)
+        .with_context(|| format!("invalid SCIP output directory {}", out_dir.display()))?;
+
     let mut generated_indexes = Vec::new();
     let mut skipped_missing = Vec::new();
     let mut errors = Vec::new();
@@ -240,9 +233,9 @@ pub fn run_plans_with_dir(
 
         if let Some(parent) = plan.output_path.parent() {
             if !parent.as_os_str().is_empty() {
-                if let Err(err) = fs::create_dir_all(parent) {
+                if let Err(err) = ensure_safe_output_dir(root, root_canonical.as_deref(), parent) {
                     let msg = format!(
-                        "{} ({}): failed to create output directory {}: {err}",
+                        "{} ({}): failed to create output directory {}: {err:#}",
                         plan.language.as_str(),
                         plan.binary,
                         parent.display()
@@ -254,6 +247,15 @@ pub fn run_plans_with_dir(
                     continue;
                 }
             }
+        }
+
+        if let Err(err) = safe_io::reject_symlink_or_non_regular_file(&plan.output_path) {
+            let msg = format!("{} ({}): {err:#}", plan.language.as_str(), plan.binary);
+            if !continue_on_error {
+                bail!("{msg}");
+            }
+            errors.push(msg);
+            continue;
         }
 
         let cmd_args = resolve_command_args(plan);
@@ -301,18 +303,34 @@ pub fn run_plans_with_dir(
             continue;
         }
 
-        if !plan.output_path.is_file() {
-            let msg = format!(
-                "{} ({}): completed without producing {}",
-                plan.language.as_str(),
-                plan.binary,
-                plan.output_path.display()
-            );
-            if !continue_on_error {
-                bail!("{msg}");
+        match fs::symlink_metadata(&plan.output_path) {
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                let msg = format!(
+                    "{} ({}): completed without producing {}",
+                    plan.language.as_str(),
+                    plan.binary,
+                    plan.output_path.display()
+                );
+                if !continue_on_error {
+                    bail!("{msg}");
+                }
+                errors.push(msg);
+                continue;
             }
-            errors.push(msg);
-            continue;
+            Err(err) => {
+                let msg = format!(
+                    "{} ({}): failed to inspect {}: {err}",
+                    plan.language.as_str(),
+                    plan.binary,
+                    plan.output_path.display()
+                );
+                if !continue_on_error {
+                    bail!("{msg}");
+                }
+                errors.push(msg);
+                continue;
+            }
+            Ok(_) => {}
         }
 
         if let Err(err) = validate_scip_file(&plan.output_path) {
@@ -527,9 +545,31 @@ fn resolve_command_args(plan: &ScipIndexerPlan) -> Vec<String> {
     plan.args.clone()
 }
 
+fn ensure_safe_output_dir(
+    root: &Path,
+    root_canonical: Option<&Path>,
+    dir: &Path,
+) -> Result<PathBuf> {
+    if let Some(base_canonical) = root_canonical {
+        let rel = dir
+            .strip_prefix(root)
+            .ok()
+            .or_else(|| dir.strip_prefix(base_canonical).ok());
+        if let Some(rel) = rel {
+            let has_parent_dir = rel
+                .components()
+                .any(|c| matches!(c, std::path::Component::ParentDir));
+            if !has_parent_dir {
+                return safe_io::ensure_safe_dir_under(base_canonical, rel);
+            }
+        }
+    }
+    safe_io::ensure_safe_dir(dir)
+}
+
 fn validate_scip_file(path: &Path) -> Result<()> {
-    let bytes =
-        fs::read(path).with_context(|| format!("failed to read SCIP output {}", path.display()))?;
+    let bytes = safe_io::read_non_symlink_bytes(path)
+        .with_context(|| format!("failed to read SCIP output {}", path.display()))?;
     decode_scip_index(&bytes).with_context(|| format!("invalid SCIP output {}", path.display()))?;
     Ok(())
 }
@@ -1025,5 +1065,189 @@ mod tests {
 
         let err = run_plans_with_dir(root, &out_dir, plans, false, false).unwrap_err();
         assert!(format!("{err:#}").contains("indexer boom"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn merge_scip_index_files_rejects_symlink_output_and_inputs_without_modifying_canary() {
+        use std::os::unix::fs::symlink;
+
+        let dir = tempdir().unwrap();
+        let repo = dir.path().join("repo");
+        let outside = dir.path().join("outside");
+        fs::create_dir_all(repo.join(".lattice")).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+
+        let canary = outside.join("canary.txt");
+        fs::write(&canary, "ORIGINAL_CANARY_CONTENT").unwrap();
+
+        let valid_input = repo.join(".lattice/scip-go.scip");
+        let go_bytes = encode_test_scip_index(&[(
+            "main.go",
+            "go",
+            &[("scip-go gomod demo v1 main/main().", 0, 5, 1)],
+        )]);
+        fs::write(&valid_input, &go_bytes).unwrap();
+
+        // 1. Symlinked merged_out target must fail closed and leave canary untouched.
+        let linked_merged = repo.join(".lattice/index.scip");
+        symlink(&canary, &linked_merged).unwrap();
+        let err = merge_scip_index_files(&[valid_input.clone()], &linked_merged).unwrap_err();
+        assert!(
+            format!("{err:#}").contains("symlink"),
+            "unexpected error: {err:#}"
+        );
+        assert_eq!(
+            fs::read_to_string(&canary).unwrap(),
+            "ORIGINAL_CANARY_CONTENT"
+        );
+
+        // 2. Symlinked input file must be rejected.
+        let outside_scip = outside.join("external.scip");
+        fs::write(&outside_scip, &go_bytes).unwrap();
+        let linked_input = repo.join(".lattice/scip-linked.scip");
+        symlink(&outside_scip, &linked_input).unwrap();
+        let regular_merged = repo.join(".lattice/regular-index.scip");
+        let err = merge_scip_index_files(&[linked_input], &regular_merged).unwrap_err();
+        assert!(
+            format!("{err:#}").contains("symlink"),
+            "unexpected error: {err:#}"
+        );
+        assert!(!regular_merged.exists());
+
+        // 3. Regular file merge and overwrite continue to succeed.
+        assert_eq!(
+            merge_scip_index_files(&[valid_input.clone()], &regular_merged).unwrap(),
+            1
+        );
+        assert_eq!(
+            merge_scip_index_files(&[valid_input], &regular_merged).unwrap(),
+            1
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn run_plans_rejects_symlinked_out_dir_and_plan_output_path() {
+        use std::os::unix::fs::symlink;
+
+        let dir = tempdir().unwrap();
+        let repo = dir.path().join("repo");
+        let outside = dir.path().join("outside");
+        fs::create_dir_all(&repo).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+
+        let go_bin = dir.path().join("fake-scip-go");
+        let rust_bin = dir.path().join("fake-rust-analyzer");
+        let go_bytes = encode_test_scip_index(&[(
+            "cmd/main.go",
+            "go",
+            &[("scip-go gomod demo v1 cmd/main().", 0, 5, 1)],
+        )]);
+        let rust_bytes = encode_test_scip_index(&[(
+            "src/lib.rs",
+            "rust",
+            &[("rust-analyzer cargo demo 0.1.0 lib/run().", 0, 7, 1)],
+        )]);
+        write_fake_scip_script(&go_bin, &go_bytes);
+        write_fake_scip_script(&rust_bin, &rust_bytes);
+
+        // 1. Symlinked out_dir (.lattice -> outside) must be rejected before running plans.
+        let linked_out_dir = repo.join(".lattice");
+        symlink(&outside, &linked_out_dir).unwrap();
+        let go_out = linked_out_dir.join("scip-go.scip");
+        let linked_dir_plan = vec![ScipIndexerPlan {
+            language: ScipLanguage::Go,
+            binary: go_bin.display().to_string(),
+            args: vec!["--output".into(), go_out.display().to_string()],
+            install_hint: "go".into(),
+            detected_markers: vec!["go.mod".into()],
+            available: true,
+            output_path: go_out,
+        }];
+        let err =
+            run_plans_with_dir(&repo, &linked_out_dir, linked_dir_plan, false, true).unwrap_err();
+        assert!(
+            format!("{err:#}").contains("symlink"),
+            "unexpected error: {err:#}"
+        );
+        assert!(!outside.join("scip-go.scip").exists());
+        assert!(!outside.join("index.scip").exists());
+
+        // 2. Nested out_dir under a symlinked directory (.lattice/sub where outside/sub exists)
+        //    must also be rejected.
+        fs::create_dir_all(outside.join("sub")).unwrap();
+        let nested_linked_out = linked_out_dir.join("sub");
+        let err = run_plans_with_dir(&repo, &nested_linked_out, vec![], false, true).unwrap_err();
+        assert!(
+            format!("{err:#}").contains("symlink"),
+            "unexpected error: {err:#}"
+        );
+
+        // 3. Symlinked per-language plan.output_path must be rejected without modifying canary.
+        fs::remove_file(&linked_out_dir).unwrap();
+        fs::create_dir_all(&linked_out_dir).unwrap();
+
+        let canary = outside.join("canary.txt");
+        fs::write(&canary, "ORIGINAL_CANARY_CONTENT").unwrap();
+
+        let linked_go_out = linked_out_dir.join("scip-go.scip");
+        symlink(&canary, &linked_go_out).unwrap();
+        let regular_rust_out = linked_out_dir.join("scip-rust.scip");
+
+        let plans = vec![
+            ScipIndexerPlan {
+                language: ScipLanguage::Rust,
+                binary: rust_bin.display().to_string(),
+                args: vec!["--output".into(), regular_rust_out.display().to_string()],
+                install_hint: "rustup".into(),
+                detected_markers: vec!["Cargo.toml".into()],
+                available: true,
+                output_path: regular_rust_out.clone(),
+            },
+            ScipIndexerPlan {
+                language: ScipLanguage::Go,
+                binary: go_bin.display().to_string(),
+                args: vec!["--output".into(), linked_go_out.display().to_string()],
+                install_hint: "go".into(),
+                detected_markers: vec!["go.mod".into()],
+                available: true,
+                output_path: linked_go_out.clone(),
+            },
+        ];
+
+        // With continue_on_error: true, symlink error is recorded cleanly and other plans succeed.
+        let report =
+            run_plans_with_dir(&repo, &linked_out_dir, plans.clone(), false, true).unwrap();
+        assert_eq!(report.errors.len(), 1);
+        assert!(
+            report.errors[0].contains("symlink"),
+            "unexpected error: {:?}",
+            report.errors
+        );
+        assert_eq!(report.generated_indexes, vec![regular_rust_out]);
+        assert_eq!(report.merged_index, Some(linked_out_dir.join("index.scip")));
+        assert_eq!(
+            fs::read_to_string(&canary).unwrap(),
+            "ORIGINAL_CANARY_CONTENT"
+        );
+
+        // With continue_on_error: false, symlinked plan.output_path fails immediately.
+        let err = run_plans_with_dir(&repo, &linked_out_dir, plans, false, false).unwrap_err();
+        assert!(
+            format!("{err:#}").contains("symlink"),
+            "unexpected error: {err:#}"
+        );
+        assert_eq!(
+            fs::read_to_string(&canary).unwrap(),
+            "ORIGINAL_CANARY_CONTENT"
+        );
+
+        // 4. validate_scip_file rejects symlinks directly.
+        let err = validate_scip_file(&linked_go_out).unwrap_err();
+        assert!(
+            format!("{err:#}").contains("symlink"),
+            "unexpected error: {err:#}"
+        );
     }
 }
