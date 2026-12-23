@@ -2,6 +2,47 @@ use lattice_core::{file_node_id, normalize_rel, Edge, FileExtraction, Node, Node
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
+/// Uniqueness state for precomputed suffix lookup maps.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum UniqueSlot {
+    Unique(String),
+    Ambiguous,
+}
+
+fn insert_unique_slot(map: &mut HashMap<String, UniqueSlot>, key: &str, id: &str) {
+    if key.is_empty() {
+        return;
+    }
+    match map.get_mut(key) {
+        None => {
+            map.insert(key.to_string(), UniqueSlot::Unique(id.to_string()));
+        }
+        Some(slot @ UniqueSlot::Unique(_)) => {
+            if let UniqueSlot::Unique(existing) = slot {
+                if existing.as_str() != id {
+                    *slot = UniqueSlot::Ambiguous;
+                }
+            }
+        }
+        Some(UniqueSlot::Ambiguous) => {}
+    }
+}
+
+fn insert_path_suffixes(map: &mut HashMap<String, UniqueSlot>, path: &str, id: &str) {
+    if path.is_empty() {
+        return;
+    }
+    insert_unique_slot(map, path, id);
+    for (idx, b) in path.bytes().enumerate() {
+        if b == b'/' {
+            let suffix = &path[idx + 1..];
+            if !suffix.is_empty() {
+                insert_unique_slot(map, suffix, id);
+            }
+        }
+    }
+}
+
 /// Canonical, permutation-invariant index built from per-file extractions (`INV-02`).
 #[derive(Debug, Clone)]
 pub struct GraphIndex {
@@ -15,6 +56,12 @@ pub struct GraphIndex {
     pub languages: BTreeMap<String, usize>,
     pub total_files: usize,
     pub has_repo_meta: bool,
+    unique_file_by_suffix: HashMap<String, UniqueSlot>,
+    go_files_by_dir: HashMap<String, Vec<(String, String)>>,
+    unique_go_file_by_dir_suffix: HashMap<String, UniqueSlot>,
+    package_node_indices: Vec<usize>,
+    go_module_by_path: HashMap<String, Vec<usize>>,
+    unique_repo_file_by_suffix: HashMap<String, HashMap<String, UniqueSlot>>,
 }
 
 impl GraphIndex {
@@ -57,6 +104,32 @@ impl GraphIndex {
             raw_nodes.extend(ext.nodes.iter().cloned());
         }
 
+        let mut unique_file_by_suffix: HashMap<String, UniqueSlot> =
+            HashMap::with_capacity(file_id_by_path.len() * 2);
+        let mut go_files_by_dir: HashMap<String, Vec<(String, String)>> = HashMap::new();
+        let mut unique_go_file_by_dir_suffix: HashMap<String, UniqueSlot> = HashMap::new();
+
+        for (path, file_id) in &file_id_by_path {
+            insert_path_suffixes(&mut unique_file_by_suffix, path, file_id);
+            if path.ends_with(".go") && !path.ends_with("_test.go") {
+                let (dir, file) = match path.rsplit_once('/') {
+                    Some((d, f)) => (d, f),
+                    None => ("", path.as_str()),
+                };
+                go_files_by_dir
+                    .entry(dir.to_string())
+                    .or_default()
+                    .push((file.to_string(), file_id.clone()));
+                if !dir.is_empty() {
+                    insert_path_suffixes(&mut unique_go_file_by_dir_suffix, dir, file_id);
+                }
+            }
+        }
+        for files in go_files_by_dir.values_mut() {
+            files.sort();
+            files.dedup();
+        }
+
         // Canonical node sort + deduplication by `node.id` guarantees permutation invariance.
         raw_nodes.sort_by(|a, b| {
             a.id.cmp(&b.id)
@@ -71,6 +144,10 @@ impl GraphIndex {
         let mut symbol_ids_by_label: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
         let mut scip_by_symbol: BTreeMap<String, String> = BTreeMap::new();
         let mut package_by_key: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        let mut package_node_indices: Vec<usize> = Vec::new();
+        let mut go_module_by_path: HashMap<String, Vec<usize>> = HashMap::new();
+        let mut unique_repo_file_by_suffix: HashMap<String, HashMap<String, UniqueSlot>> =
+            HashMap::new();
         let mut has_repo_meta = false;
 
         for (idx, node) in raw_nodes.iter().enumerate() {
@@ -86,6 +163,9 @@ impl GraphIndex {
                     .entry(scip.to_string())
                     .or_insert_with(|| node.id.clone());
             }
+            if node.meta.contains_key("package_ecosystem") {
+                package_node_indices.push(idx);
+            }
             if let Some(eco) = node.meta.get("package_ecosystem").and_then(|v| v.as_str()) {
                 if let Some(name) = node
                     .meta
@@ -96,9 +176,31 @@ impl GraphIndex {
                     let key = format!("{eco}:{name}");
                     package_by_key.entry(key).or_default().push(node.id.clone());
                 }
+                if eco == "go" {
+                    let mod_path = node
+                        .meta
+                        .get("package_name")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or(&node.label)
+                        .trim();
+                    if !mod_path.is_empty() {
+                        go_module_by_path
+                            .entry(mod_path.to_string())
+                            .or_default()
+                            .push(idx);
+                    }
+                }
             }
             if node.meta.contains_key("repo") {
                 has_repo_meta = true;
+                if matches!(node.kind, NodeKind::File | NodeKind::Document) {
+                    if let Some(repo) = node.meta.get("repo").and_then(|v| v.as_str()) {
+                        let repo_map = unique_repo_file_by_suffix
+                            .entry(repo.to_string())
+                            .or_default();
+                        insert_path_suffixes(repo_map, &node.source_file, &node.id);
+                    }
+                }
             }
         }
 
@@ -126,6 +228,12 @@ impl GraphIndex {
             languages,
             total_files: extractions.len(),
             has_repo_meta,
+            unique_file_by_suffix,
+            go_files_by_dir,
+            unique_go_file_by_dir_suffix,
+            package_node_indices,
+            go_module_by_path,
+            unique_repo_file_by_suffix,
         }
     }
 
@@ -149,6 +257,73 @@ impl GraphIndex {
         self.file_id_by_path.get(&norm).map(String::as_str)
     }
 
+    pub fn unique_file_by_suffix(&self, suffix: &str) -> Option<&str> {
+        if suffix.is_empty() {
+            return None;
+        }
+        if !suffix.contains('\\') && !suffix.starts_with("./") {
+            return match self.unique_file_by_suffix.get(suffix) {
+                Some(UniqueSlot::Unique(id)) => Some(id.as_str()),
+                _ => None,
+            };
+        }
+        let norm = normalize_rel(suffix);
+        if norm.is_empty() {
+            return None;
+        }
+        match self.unique_file_by_suffix.get(&norm) {
+            Some(UniqueSlot::Unique(id)) => Some(id.as_str()),
+            _ => None,
+        }
+    }
+
+    pub fn go_files_in_dir(&self, dir: &str) -> Option<&[(String, String)]> {
+        self.go_files_by_dir.get(dir).map(Vec::as_slice)
+    }
+
+    pub fn unique_go_file_by_dir_suffix(&self, dir_suffix: &str) -> Option<&str> {
+        if dir_suffix.is_empty() {
+            return None;
+        }
+        match self.unique_go_file_by_dir_suffix.get(dir_suffix) {
+            Some(UniqueSlot::Unique(id)) => Some(id.as_str()),
+            _ => None,
+        }
+    }
+
+    pub fn unique_go_module_for_import<'a, 'b>(
+        &'a self,
+        import_path: &'b str,
+    ) -> Option<(&'a Node, &'b str)> {
+        if self.go_module_by_path.is_empty() || import_path.is_empty() {
+            return None;
+        }
+        let mut prefix = import_path;
+        loop {
+            if let Some(indices) = self.go_module_by_path.get(prefix) {
+                if indices.len() == 1 {
+                    return Some((&self.nodes[indices[0]], prefix));
+                }
+                return None;
+            }
+            match prefix.rsplit_once('/') {
+                Some((parent, _)) if !parent.is_empty() => prefix = parent,
+                _ => return None,
+            }
+        }
+    }
+
+    pub fn unique_repo_file_by_suffix(&self, repo: &str, suffix: &str) -> Option<&str> {
+        if repo.is_empty() || suffix.is_empty() {
+            return None;
+        }
+        let repo_map = self.unique_repo_file_by_suffix.get(repo)?;
+        match repo_map.get(suffix) {
+            Some(UniqueSlot::Unique(id)) => Some(id.as_str()),
+            _ => None,
+        }
+    }
+
     pub fn file_ids_by_stem(&self, stem: &str) -> Option<&[String]> {
         self.file_id_by_stem.get(stem).map(Vec::as_slice)
     }
@@ -166,9 +341,9 @@ impl GraphIndex {
     }
 
     pub fn package_nodes(&self) -> Vec<&Node> {
-        self.nodes
+        self.package_node_indices
             .iter()
-            .filter(|n| n.meta.contains_key("package_ecosystem"))
+            .map(|&idx| &self.nodes[idx])
             .collect()
     }
 
@@ -220,5 +395,231 @@ impl<'a> IndexedGraph<'a> {
 
     pub fn node(&self, id: &str) -> Option<&'a Node> {
         self.node_index(id).map(|idx| &self.nodes[idx])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lattice_core::symbol_node_id;
+    use serde_json::json;
+
+    fn file_node(path: &str, lang: &str) -> Node {
+        Node {
+            id: file_node_id(path),
+            label: path.rsplit('/').next().unwrap_or(path).to_string(),
+            kind: NodeKind::File,
+            language: lang.to_string(),
+            source_file: path.to_string(),
+            line: 1,
+            end_line: Some(10),
+            community: None,
+            signature: None,
+            meta: BTreeMap::new(),
+        }
+    }
+
+    fn ext(path: &str, lang: &str, nodes: Vec<Node>) -> FileExtraction {
+        FileExtraction {
+            source_file: path.to_string(),
+            language: lang.to_string(),
+            content_hash: "h".to_string(),
+            extractor_id: "test".to_string(),
+            extractor_version: "0.1.0".to_string(),
+            nodes,
+            edges: vec![],
+            pending_refs: vec![],
+        }
+    }
+
+    #[test]
+    fn suffix_map_handles_unique_single_segment_and_ambiguous_suffixes() {
+        let idx = GraphIndex::build(&[
+            ext(
+                "./packages/a/src/shared/utils.ts",
+                "typescript",
+                vec![file_node("packages/a/src/shared/utils.ts", "typescript")],
+            ),
+            ext(
+                "packages/b/src/shared/utils.ts",
+                "typescript",
+                vec![file_node("packages/b/src/shared/utils.ts", "typescript")],
+            ),
+            ext(
+                "packages/a/src/unique_leaf.ts",
+                "typescript",
+                vec![file_node("packages/a/src/unique_leaf.ts", "typescript")],
+            ),
+        ]);
+
+        // Single-segment unique suffix matches with or without leading `./` or backslashes.
+        assert_eq!(
+            idx.unique_file_by_suffix("unique_leaf.ts"),
+            Some(file_node_id("packages/a/src/unique_leaf.ts").as_str())
+        );
+        assert_eq!(
+            idx.unique_file_by_suffix("./src\\unique_leaf.ts"),
+            Some(file_node_id("packages/a/src/unique_leaf.ts").as_str())
+        );
+
+        // Ambiguous single-segment and multi-segment suffixes return None.
+        assert_eq!(idx.unique_file_by_suffix("utils.ts"), None);
+        assert_eq!(idx.unique_file_by_suffix("shared/utils.ts"), None);
+        assert_eq!(idx.unique_file_by_suffix("src/shared/utils.ts"), None);
+
+        // Longer disambiguating suffix resolves uniquely.
+        assert_eq!(
+            idx.unique_file_by_suffix("a/src/shared/utils.ts"),
+            Some(file_node_id("packages/a/src/shared/utils.ts").as_str())
+        );
+        assert_eq!(
+            idx.unique_file_by_suffix("b/src/shared/utils.ts"),
+            Some(file_node_id("packages/b/src/shared/utils.ts").as_str())
+        );
+
+        // Empty or dot-slash-only suffixes return None.
+        assert_eq!(idx.unique_file_by_suffix(""), None);
+        assert_eq!(idx.unique_file_by_suffix("./"), None);
+
+        // Non-Go and single-repo workloads keep optional domain maps empty.
+        assert!(!idx.has_repo_meta);
+        assert!(idx.go_files_by_dir.is_empty());
+        assert!(idx.unique_go_file_by_dir_suffix.is_empty());
+        assert!(idx.go_module_by_path.is_empty());
+        assert!(idx.unique_repo_file_by_suffix.is_empty());
+    }
+
+    #[test]
+    fn go_directory_and_module_maps_handle_uniqueness_and_longest_prefix() {
+        let mut root_mod = Node {
+            id: symbol_node_id("svc/go.mod", None, "pkg:go:example.com/acme", 1),
+            label: "example.com/acme".to_string(),
+            kind: NodeKind::Module,
+            language: "go".to_string(),
+            source_file: "svc/go.mod".to_string(),
+            line: 1,
+            end_line: None,
+            community: None,
+            signature: None,
+            meta: BTreeMap::new(),
+        };
+        root_mod
+            .meta
+            .insert("package_ecosystem".into(), json!("go"));
+        root_mod
+            .meta
+            .insert("package_name".into(), json!("example.com/acme"));
+
+        let mut sub_mod_a = Node {
+            id: symbol_node_id("svc/sub/go.mod", None, "pkg:go:example.com/acme/sub", 1),
+            label: "example.com/acme/sub".to_string(),
+            kind: NodeKind::Module,
+            language: "go".to_string(),
+            source_file: "svc/sub/go.mod".to_string(),
+            line: 1,
+            end_line: None,
+            community: None,
+            signature: None,
+            meta: BTreeMap::new(),
+        };
+        sub_mod_a
+            .meta
+            .insert("package_ecosystem".into(), json!("go"));
+        sub_mod_a
+            .meta
+            .insert("package_name".into(), json!("example.com/acme/sub"));
+
+        let mut dup_mod_a = sub_mod_a.clone();
+        dup_mod_a.id = symbol_node_id("svc/dup_a/go.mod", None, "pkg:go:example.com/acme/dup", 1);
+        dup_mod_a.label = "example.com/acme/dup".to_string();
+        dup_mod_a.source_file = "svc/dup_a/go.mod".to_string();
+        dup_mod_a
+            .meta
+            .insert("package_name".into(), json!("example.com/acme/dup"));
+
+        let mut dup_mod_b = dup_mod_a.clone();
+        dup_mod_b.id = symbol_node_id("svc/dup_b/go.mod", None, "pkg:go:example.com/acme/dup", 1);
+        dup_mod_b.source_file = "svc/dup_b/go.mod".to_string();
+
+        let idx = GraphIndex::build(&[
+            ext(
+                "svc/go.mod",
+                "go",
+                vec![file_node("svc/go.mod", "go"), root_mod.clone()],
+            ),
+            ext(
+                "svc/sub/go.mod",
+                "go",
+                vec![file_node("svc/sub/go.mod", "go"), sub_mod_a.clone()],
+            ),
+            ext(
+                "svc/dup_a/go.mod",
+                "go",
+                vec![file_node("svc/dup_a/go.mod", "go"), dup_mod_a],
+            ),
+            ext(
+                "svc/dup_b/go.mod",
+                "go",
+                vec![file_node("svc/dup_b/go.mod", "go"), dup_mod_b],
+            ),
+            ext(
+                "svc/internal/solo/solo.go",
+                "go",
+                vec![file_node("svc/internal/solo/solo.go", "go")],
+            ),
+            ext(
+                "svc/internal/solo/solo_test.go",
+                "go",
+                vec![file_node("svc/internal/solo/solo_test.go", "go")],
+            ),
+            ext(
+                "svc/internal/multi/a.go",
+                "go",
+                vec![file_node("svc/internal/multi/a.go", "go")],
+            ),
+            ext(
+                "svc/internal/multi/b.go",
+                "go",
+                vec![file_node("svc/internal/multi/b.go", "go")],
+            ),
+        ]);
+
+        // package_nodes returns all 4 package nodes from cached indices.
+        assert_eq!(idx.package_nodes().len(), 4);
+
+        // Test files are excluded so `solo` resolves uniquely by directory suffix.
+        assert_eq!(
+            idx.unique_go_file_by_dir_suffix("solo"),
+            Some(file_node_id("svc/internal/solo/solo.go").as_str())
+        );
+        assert_eq!(
+            idx.unique_go_file_by_dir_suffix("internal/solo"),
+            Some(file_node_id("svc/internal/solo/solo.go").as_str())
+        );
+        // Directory with multiple non-test `.go` files is ambiguous for suffix lookup
+        // but exposes sorted `(filename, file_id)` pairs via `go_files_in_dir`.
+        assert_eq!(idx.unique_go_file_by_dir_suffix("multi"), None);
+        assert_eq!(
+            idx.go_files_in_dir("svc/internal/multi"),
+            Some(
+                vec![
+                    ("a.go".to_string(), file_node_id("svc/internal/multi/a.go")),
+                    ("b.go".to_string(), file_node_id("svc/internal/multi/b.go")),
+                ]
+                .as_slice()
+            )
+        );
+
+        // Longest Go module prefix wins.
+        let (matched, prefix) = idx
+            .unique_go_module_for_import("example.com/acme/sub/pkg")
+            .unwrap();
+        assert_eq!(matched.id, sub_mod_a.id);
+        assert_eq!(prefix, "example.com/acme/sub");
+
+        // Ambiguous longest prefix returns None (does not fall back to shorter `example.com/acme`).
+        assert!(idx
+            .unique_go_module_for_import("example.com/acme/dup/pkg")
+            .is_none());
     }
 }
