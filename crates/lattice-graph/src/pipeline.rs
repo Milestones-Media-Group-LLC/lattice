@@ -40,8 +40,12 @@ impl PipelinePreset {
             Self::Scip => "scip",
         }
     }
+}
 
-    pub fn from_str(s: &str) -> Result<Self> {
+impl std::str::FromStr for PipelinePreset {
+    type Err = anyhow::Error;
+
+    fn from_str(s: &str) -> Result<Self> {
         match s.trim().to_ascii_lowercase().as_str() {
             "default" => Ok(Self::Default),
             "fast" => Ok(Self::Fast),
@@ -49,14 +53,6 @@ impl PipelinePreset {
             "scip" => Ok(Self::Scip),
             other => Err(anyhow!("unknown graph pipeline preset '{other}'")),
         }
-    }
-}
-
-impl std::str::FromStr for PipelinePreset {
-    type Err = anyhow::Error;
-
-    fn from_str(s: &str) -> Result<Self> {
-        Self::from_str(s)
     }
 }
 
@@ -459,10 +455,10 @@ mod tests {
     #[test]
     fn preset_roundtrip_and_service_boundary_containment() {
         for name in ["default", "fast", "federated", "scip"] {
-            let parsed = PipelinePreset::from_str(name).unwrap();
+            let parsed: PipelinePreset = name.parse().unwrap();
             assert_eq!(parsed.as_str(), name);
         }
-        assert!(PipelinePreset::from_str("unknown").is_err());
+        assert!("unknown".parse::<PipelinePreset>().is_err());
 
         let pipeline = GraphPipeline::builder()
             .with_resolver(HeuristicResolver)
