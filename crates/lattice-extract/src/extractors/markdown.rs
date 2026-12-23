@@ -96,12 +96,11 @@ impl FileExtractor for MarkdownExtractor {
 
             // CommonMark ATX headings (#..###### followed by whitespace or end-of-line)
             let level = bytes.iter().take_while(|&&c| c == b'#').count();
-            if (1..=6).contains(&level)
-                && bytes.get(level).map_or(true, |b| b.is_ascii_whitespace())
+            if (1..=6).contains(&level) && bytes.get(level).is_none_or(|b| b.is_ascii_whitespace())
             {
                 let title = s[level..].trim().trim_end_matches('#').trim();
                 if !title.is_empty() {
-                    while parents.last().map_or(false, |(l, _)| *l >= level as u8) {
+                    while parents.last().is_some_and(|(l, _)| *l >= level as u8) {
                         parents.pop();
                     }
                     let parent_id = parents

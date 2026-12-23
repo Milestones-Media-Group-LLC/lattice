@@ -150,7 +150,7 @@ impl McpToolModule for BuildToolsModule {
         });
         let out_dir = self.guard.resolve_write_path(&raw_out)?;
         let preset = match opt_str(args, "preset") {
-            Some(p) => PipelinePreset::from_str(p)?,
+            Some(p) => p.parse()?,
             None => self.app.default_preset(),
         };
 
@@ -649,7 +649,7 @@ impl McpToolModule for FederationToolsModule {
             .unwrap_or_else(|| root.join(".lattice").join("federated"));
         let out_dir = self.guard.resolve_write_path(&raw_out)?;
         let preset = match opt_str(args, "preset") {
-            Some(p) => PipelinePreset::from_str(p)?,
+            Some(p) => p.parse()?,
             None => PipelinePreset::Federated,
         };
         let mut repos = Vec::new();
@@ -777,7 +777,7 @@ impl McpToolModule for SemanticToolsModule {
             language: opt_str(args, "language").map(str::to_string),
             kind: parse_node_kind_opt(opt_str(args, "kind"))?,
         };
-        let hits = self.app.search_semantic(&graph_path, &query, &opts)?;
+        let hits = self.app.search_semantic(&graph_path, query, &opts)?;
         Ok(json!({ "hits": hits }))
     }
 }
@@ -900,7 +900,7 @@ impl McpToolModule for ScipToolsModule {
         let mut languages = Vec::new();
         if let Some(arr) = args.get("languages").and_then(|v| v.as_array()) {
             for item in arr.iter().filter_map(|v| v.as_str()) {
-                languages.push(crate::scip_runner::ScipLanguage::from_str(item)?);
+                languages.push(item.parse()?);
             }
         }
         let report = self.app.scip_run(&crate::scip_runner::ScipRunRequest {

@@ -41,19 +41,6 @@ impl ScipLanguage {
         }
     }
 
-    pub fn from_str(s: &str) -> Result<Self> {
-        match s.trim().to_ascii_lowercase().as_str() {
-            "rust" | "rs" => Ok(Self::Rust),
-            "dart" => Ok(Self::Dart),
-            "go" | "golang" => Ok(Self::Go),
-            "typescript" | "type_script" | "ts" | "javascript" | "js" => Ok(Self::TypeScript),
-            "python" | "py" => Ok(Self::Python),
-            other => bail!(
-                "unsupported SCIP language '{other}' (expected rust, dart, go, typescript, or python)"
-            ),
-        }
-    }
-
     pub fn all() -> [ScipLanguage; 5] {
         [
             Self::Rust,
@@ -69,7 +56,16 @@ impl std::str::FromStr for ScipLanguage {
     type Err = anyhow::Error;
 
     fn from_str(s: &str) -> Result<Self> {
-        Self::from_str(s)
+        match s.trim().to_ascii_lowercase().as_str() {
+            "rust" | "rs" => Ok(Self::Rust),
+            "dart" => Ok(Self::Dart),
+            "go" | "golang" => Ok(Self::Go),
+            "typescript" | "type_script" | "ts" | "javascript" | "js" => Ok(Self::TypeScript),
+            "python" | "py" => Ok(Self::Python),
+            other => bail!(
+                "unsupported SCIP language '{other}' (expected rust, dart, go, typescript, or python)"
+            ),
+        }
     }
 }
 
@@ -543,8 +539,11 @@ mod tests {
     use super::*;
     use tempfile::tempdir;
 
+    type TestScipOccurrence<'a> = (&'a str, i32, i32, i32);
+    type TestScipDoc<'a> = (&'a str, &'a str, &'a [TestScipOccurrence<'a>]);
+
     /// Minimal test-only `scip.Index` protobuf encoder matching official `scip.proto` tags.
-    fn encode_test_scip_index(docs: &[(&str, &str, &[(&str, i32, i32, i32)])]) -> Vec<u8> {
+    fn encode_test_scip_index(docs: &[TestScipDoc<'_>]) -> Vec<u8> {
         fn put_varint(out: &mut Vec<u8>, mut v: u64) {
             while v >= 0x80 {
                 out.push((v as u8) | 0x80);
@@ -606,13 +605,13 @@ mod tests {
         assert_eq!(ScipLanguage::TypeScript.as_str(), "typescript");
         assert_eq!(ScipLanguage::Python.as_str(), "python");
 
-        assert_eq!(ScipLanguage::from_str("rs").unwrap(), ScipLanguage::Rust);
+        assert_eq!("rs".parse::<ScipLanguage>().unwrap(), ScipLanguage::Rust);
         assert_eq!(
-            ScipLanguage::from_str("  RUST ").unwrap(),
+            "  RUST ".parse::<ScipLanguage>().unwrap(),
             ScipLanguage::Rust
         );
-        assert_eq!(ScipLanguage::from_str("dart").unwrap(), ScipLanguage::Dart);
-        assert_eq!(ScipLanguage::from_str("golang").unwrap(), ScipLanguage::Go);
+        assert_eq!("dart".parse::<ScipLanguage>().unwrap(), ScipLanguage::Dart);
+        assert_eq!("golang".parse::<ScipLanguage>().unwrap(), ScipLanguage::Go);
         assert_eq!(
             "ts".parse::<ScipLanguage>().unwrap(),
             ScipLanguage::TypeScript
@@ -622,16 +621,16 @@ mod tests {
             ScipLanguage::TypeScript
         );
         assert_eq!(
-            ScipLanguage::from_str("javascript").unwrap(),
+            "javascript".parse::<ScipLanguage>().unwrap(),
             ScipLanguage::TypeScript
         );
         assert_eq!(
-            ScipLanguage::from_str("type_script").unwrap(),
+            "type_script".parse::<ScipLanguage>().unwrap(),
             ScipLanguage::TypeScript
         );
-        assert_eq!(ScipLanguage::from_str("py").unwrap(), ScipLanguage::Python);
-        assert!(ScipLanguage::from_str("").is_err());
-        assert!(ScipLanguage::from_str("ruby").is_err());
+        assert_eq!("py".parse::<ScipLanguage>().unwrap(), ScipLanguage::Python);
+        assert!("".parse::<ScipLanguage>().is_err());
+        assert!("ruby".parse::<ScipLanguage>().is_err());
 
         let encoded = serde_json::to_string(&ScipLanguage::TypeScript).unwrap();
         let roundtrip: ScipLanguage = serde_json::from_str(&encoded).unwrap();
