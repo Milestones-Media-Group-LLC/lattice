@@ -180,7 +180,7 @@ Read the complete 19-tool catalog and curl examples in [MCP & AI Agents](docs/mc
 | `L1` | [`crates/lattice-graph`](crates/lattice-graph/Cargo.toml) | `GraphPipeline` presets, `RefResolver`s (`ManifestRefResolver`, `ScipRefResolver`, etc.), `ClusteringStrategy`, `AnalysisPass`, `SemanticIndex`, `QueryEngine` |
 | `L1` | [`crates/lattice-report`](crates/lattice-report/Cargo.toml) | `ExporterRegistry` (`json`, `markdown`, `html`, `obsidian`, `graphml`, `cypher`, `mermaid`) and zero-CDN LOD Shadow-DOM `graph.html` |
 | `L1` | [`crates/lattice-mcp`](crates/lattice-mcp/Cargo.toml) | Pure JSON-RPC 2.0 `McpServer` router (`stdio` + pure-std `HTTP/SSE` transport) and `McpToolModule` trait |
-| `L2` | [`crates/lattice-app`](crates/lattice-app/Cargo.toml) | Composition host (`LatticeApp`, `CachedGraphHost`, `federation`, `watch`/`watch_adaptive`, `scip_runner`, `pr_impact`, 9 `McpToolModule`s, `verify_context`) |
+| `L2` | [`crates/lattice-app`](crates/lattice-app/Cargo.toml) | Composition host (`LatticeApp`, `CachedGraphHost`, `federation`, `watch`, `scip_runner`, `pr_impact`, 9 `McpToolModule`s, `verify_context`) |
 | `L2` | [`crates/lattice-cli`](crates/lattice-cli/Cargo.toml) | Thin 17-command `clap` CLI delegating all work cleanly to `LatticeApp` and `McpHttpServer` |
 
 ## Contributing & Governance

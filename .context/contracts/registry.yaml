@@ -151,7 +151,6 @@ contracts:
       - crates/lattice-app/src/verify_context.rs
       - crates/lattice-app/src/federation.rs
       - crates/lattice-app/src/watch.rs
-      - crates/lattice-app/src/watch_adaptive.rs
       - crates/lattice-app/src/scip_runner.rs
       - crates/lattice-app/src/pr_impact.rs
       - crates/lattice-cli/src/main.rs
@@ -218,16 +217,16 @@ contracts:
 
   - id: adaptive_watch_and_lod_ui
     authority:
-      - crates/lattice-app/src/watch_adaptive.rs
+      - crates/lattice-app/src/watch.rs
       - crates/lattice-report/src/exporters/html.rs
     implementation:
-      - crates/lattice-app/src/watch_adaptive.rs
+      - crates/lattice-app/src/watch.rs
       - crates/lattice-report/src/exporters/html.rs
       - crates/lattice-app/src/lib.rs
       - crates/lattice-cli/src/main.rs
     consumers: [lattice_cli]
     verification:
-      - crates/lattice-app/src/watch_adaptive.rs
+      - crates/lattice-app/src/watch.rs
       - crates/lattice-report/src/exporters/html.rs
 
   - id: http_mcp_and_pr_impact
