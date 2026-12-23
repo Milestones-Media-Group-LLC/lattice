@@ -261,6 +261,32 @@ pub fn read_non_symlink_to_string(path: &Path) -> Result<Option<String>> {
     Ok(Some(out))
 }
 
+/// Reads all bytes from `path`, rejecting symbolic links and non-regular files.
+///
+/// On Unix, opens the file with `O_NOFOLLOW` to prevent TOCTOU symlink swaps.
+pub fn read_non_symlink_bytes(path: &Path) -> Result<Vec<u8>> {
+    let meta = fs::symlink_metadata(path)
+        .with_context(|| format!("failed to inspect {}", path.display()))?;
+    if meta.file_type().is_symlink() {
+        bail!("refusing to read symlink: {}", path.display());
+    }
+    if !meta.is_file() {
+        bail!("refusing to read non-regular file: {}", path.display());
+    }
+    let mut file =
+        open_read_nofollow(path).with_context(|| format!("failed to open {}", path.display()))?;
+    let fd_meta = file
+        .metadata()
+        .with_context(|| format!("failed to inspect opened file {}", path.display()))?;
+    if !fd_meta.is_file() {
+        bail!("refusing to read non-regular file: {}", path.display());
+    }
+    let mut out = Vec::new();
+    file.read_to_end(&mut out)
+        .with_context(|| format!("failed to read {}", path.display()))?;
+    Ok(out)
+}
+
 /// Ensures `dir` exists as a real (non-symlink) directory and returns its canonical path.
 ///
 /// - If `dir` is relative, every existing component of `dir` is checked with `fs::symlink_metadata`.
@@ -453,6 +479,13 @@ fn create_dir_checked(path: &Path) -> Result<()> {
         bail!("path is not a directory: {}", path.display());
     }
     Ok(())
+}
+
+/// Rejects `target` if it already exists as a symbolic link or non-regular file.
+///
+/// Missing paths and existing regular files are accepted.
+pub fn reject_symlink_or_non_regular_file(target: &Path) -> Result<()> {
+    reject_symlink_target_file(target)
 }
 
 fn reject_symlink_target_file(target: &Path) -> Result<()> {
@@ -702,5 +735,14 @@ mod tests {
         .unwrap_err();
         assert!(err.to_string().contains("symlink"));
         assert!(!outside.join("INDEX.md").exists());
+
+        // 4. read_non_symlink_bytes accepts regular files and rejects symlinks/directories
+        let regular = repo.join(".lattice/regular.bin");
+        fs::write(&regular, b"\x01\x02\x03").unwrap();
+        assert_eq!(read_non_symlink_bytes(&regular).unwrap(), b"\x01\x02\x03");
+        let err = read_non_symlink_bytes(&linked_file).unwrap_err();
+        assert!(format!("{err:#}").contains("symlink"));
+        let err = read_non_symlink_bytes(&repo.join(".lattice")).unwrap_err();
+        assert!(format!("{err:#}").contains("non-regular file"));
     }
 }
