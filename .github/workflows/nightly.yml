@@ -50,9 +50,15 @@ jobs:
             exit 0
           fi
 
-          BASE_VER="$(tr -d '[:space:]' < VERSION)"
-          IFS=. read -r MAJ MIN PAT <<< "$BASE_VER"
-          NEXT_VER="${MAJ}.$((MIN + 1)).0"
+          NEXT_VER="$(python3 -c '
+          import pathlib, re
+          ver = pathlib.Path("VERSION").read_text().strip()
+          m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(-.+)?", ver)
+          if not m:
+              raise SystemExit(f"Unsupported VERSION: {ver!r}")
+          maj, min_, pat, pre = int(m.group(1)), int(m.group(2)), int(m.group(3)), m.group(4)
+          print(f"{maj}.{min_}.{pat}" if pre else f"{maj}.{min_ + 1}.0")
+          ')"
           DATE_STR="$(date -u +%Y%m%d)"
           NIGHTLY_TAG="v${NEXT_VER}-nightly.${DATE_STR}"
 
