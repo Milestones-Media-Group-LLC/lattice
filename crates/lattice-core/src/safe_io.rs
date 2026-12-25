@@ -287,6 +287,54 @@ pub fn read_non_symlink_bytes(path: &Path) -> Result<Vec<u8>> {
     Ok(out)
 }
 
+/// Reads up to `max_bytes` from `path`, rejecting symbolic links, non-regular files, and oversized files.
+pub fn read_non_symlink_bytes_bounded(path: &Path, max_bytes: u64) -> Result<Vec<u8>> {
+    let meta = fs::symlink_metadata(path)
+        .with_context(|| format!("failed to inspect {}", path.display()))?;
+    if meta.file_type().is_symlink() {
+        bail!("refusing to read symlink: {}", path.display());
+    }
+    if !meta.is_file() {
+        bail!("refusing to read non-regular file: {}", path.display());
+    }
+    if meta.len() > max_bytes {
+        bail!(
+            "refusing to read file exceeding {} bytes ({} bytes): {}",
+            max_bytes,
+            meta.len(),
+            path.display()
+        );
+    }
+    let file =
+        open_read_nofollow(path).with_context(|| format!("failed to open {}", path.display()))?;
+    let fd_meta = file
+        .metadata()
+        .with_context(|| format!("failed to inspect opened file {}", path.display()))?;
+    if !fd_meta.is_file() {
+        bail!("refusing to read non-regular file: {}", path.display());
+    }
+    if fd_meta.len() > max_bytes {
+        bail!(
+            "refusing to read file exceeding {} bytes ({} bytes): {}",
+            max_bytes,
+            fd_meta.len(),
+            path.display()
+        );
+    }
+    let mut out = Vec::new();
+    file.take(max_bytes.saturating_add(1))
+        .read_to_end(&mut out)
+        .with_context(|| format!("failed to read {}", path.display()))?;
+    if out.len() as u64 > max_bytes {
+        bail!(
+            "refusing to read file exceeding {} bytes: {}",
+            max_bytes,
+            path.display()
+        );
+    }
+    Ok(out)
+}
+
 /// Ensures `dir` exists as a real (non-symlink) directory and returns its canonical path.
 ///
 /// - If `dir` is relative, every existing component of `dir` is checked with `fs::symlink_metadata`.

@@ -7,11 +7,12 @@ nodes:
     files:
       - crates/lattice-core/Cargo.toml
       - crates/lattice-core/src/lib.rs
+      - crates/lattice-core/src/overlay.rs
       - crates/lattice-core/src/service.rs
     related: [lattice_extract, lattice_graph, lattice_report, lattice_mcp, lattice_app, lattice_cli]
     tests:
       - crates/lattice-core/src/lib.rs
-    contracts: [graph_ir_schema, service_contracts]
+    contracts: [graph_ir_schema, service_contracts, semantic_overlay]
 
   - id: lattice_extract
     path: crates/lattice-extract
@@ -58,6 +59,7 @@ nodes:
       - crates/lattice-graph/src/index.rs
       - crates/lattice-graph/src/resolvers.rs
       - crates/lattice-graph/src/manifest_resolver.rs
+      - crates/lattice-graph/src/overlay.rs
       - crates/lattice-graph/src/clustering.rs
       - crates/lattice-graph/src/passes.rs
       - crates/lattice-graph/src/semantic.rs
@@ -68,10 +70,11 @@ nodes:
     tests:
       - crates/lattice-graph/src/lib.rs
       - crates/lattice-graph/src/manifest_resolver.rs
+      - crates/lattice-graph/src/overlay.rs
       - crates/lattice-graph/src/passes.rs
       - crates/lattice-graph/src/semantic.rs
       - crates/lattice-graph/tests/kernel.rs
-    contracts: [graph_ir_schema, service_contracts, query_and_clustering, manifest_cross_repo, git_history_and_search, bm25_search_index, graph_kernel]
+    contracts: [graph_ir_schema, service_contracts, semantic_overlay, query_and_clustering, manifest_cross_repo, git_history_and_search, bm25_search_index, graph_kernel]
 
   - id: lattice_report
     path: crates/lattice-report
@@ -110,6 +113,7 @@ nodes:
     files:
       - crates/lattice-app/Cargo.toml
       - crates/lattice-app/src/lib.rs
+      - crates/lattice-app/src/assist.rs
       - crates/lattice-app/src/mcp_modules.rs
       - crates/lattice-app/src/verify_context.rs
       - crates/lattice-app/src/federation.rs
@@ -123,7 +127,7 @@ nodes:
       - crates/lattice-app/src/watch.rs
       - crates/lattice-app/src/scip_runner.rs
       - crates/lattice-app/src/pr_impact.rs
-    contracts: [service_contracts, app_composition_shell, mcp_stdio_protocol, monorepo_federation, watch_mode, scip_orchestration, adaptive_watch_and_lod_ui, http_mcp_and_pr_impact]
+    contracts: [service_contracts, semantic_overlay, app_composition_shell, mcp_stdio_protocol, monorepo_federation, watch_mode, scip_orchestration, adaptive_watch_and_lod_ui, http_mcp_and_pr_impact]
 
   - id: lattice_cli
     path: crates/lattice-cli

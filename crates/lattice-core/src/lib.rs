@@ -1,8 +1,10 @@
 #![forbid(unsafe_code)]
 
+pub mod overlay;
 pub mod safe_io;
 pub mod service;
 
+pub use overlay::*;
 pub use service::*;
 
 use anyhow::{Context, Result};
