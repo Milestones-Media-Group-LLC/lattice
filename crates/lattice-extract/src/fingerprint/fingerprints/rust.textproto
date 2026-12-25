@@ -1,0 +1,79 @@
+# proto-file: mmg/graph/v1/fingerprint.proto
+# proto-message: mmg.graph.v1.LanguageFingerprint
+
+schema_version: 1
+language: "rust"
+extensions: "rs"
+ridges {
+  kind: RIDGE_KIND_LEXICAL_KEYWORDS
+  precision_weight: 1.5
+  features { key: "pub" weight: 0.7 }
+  features { key: "fn" weight: 0.9 }
+  features { key: "impl" weight: 0.9 }
+  features { key: "trait" weight: 0.8 }
+  features { key: "match" weight: 0.7 }
+  features { key: "let" weight: 0.5 }
+  features { key: "mut" weight: 0.8 }
+  features { key: "struct" weight: 0.5 }
+}
+ridges {
+  kind: RIDGE_KIND_OPERATOR_BIGRAMS
+  precision_weight: 1.2
+  features { key: "->" weight: 0.8 }
+  features { key: "::" weight: 0.9 }
+  features { key: "=>" weight: 0.5 }
+  features { key: "#[" weight: 0.8 }
+  features { key: "&" weight: 0.5 }
+}
+ridges {
+  kind: RIDGE_KIND_STRUCTURAL_GEOMETRY
+  precision_weight: 1.0
+  features { key: "semi_high" weight: 0.9 }
+  features { key: "braces" weight: 0.9 }
+  features { key: "c_comment" weight: 0.8 }
+  features { key: "colon_type" weight: 0.8 }
+}
+ridges {
+  kind: RIDGE_KIND_DECLARATION_SYNTAX
+  precision_weight: 1.3
+  features { key: "decl_fn" weight: 0.9 }
+  features { key: "ret_arrow" weight: 0.9 }
+  features { key: "param_colon" weight: 0.8 }
+  features { key: "vis_pub" weight: 0.9 }
+}
+ridges {
+  kind: RIDGE_KIND_IMPORT_ERROR_IDIOMS
+  precision_weight: 1.1
+  features { key: "imp_use" weight: 0.9 }
+  features { key: "err_result" weight: 0.8 }
+  features { key: "macro_bang" weight: 0.8 }
+}
+profile {
+  comment_style: COMMENT_STYLE_C_STYLE
+  string_style: STRING_DELIMITER_STYLE_DOUBLE_WITH_CHAR_SINGLE
+  block_style: BLOCK_DELIMITER_STYLE_BRACES
+  param_style: PARAM_SYNTAX_STYLE_NAME_COLON_TYPE
+  fn_keywords: "fn"
+  type_keywords: "struct"
+  type_keywords: "enum"
+  type_keywords: "trait"
+  import_prefixes: "use "
+}
+tie_breakers {
+  id: "rust-vs-systems"
+  competitor_languages: "zig"
+  competitor_languages: "swift"
+  competitor_languages: "go"
+  competitor_languages: "cpp"
+  any_patterns: "impl "
+  any_patterns: "pub fn "
+  any_patterns: "pub struct "
+  any_patterns: "match "
+  any_patterns: "#[derive("
+  any_patterns: "let mut "
+  any_patterns: "-> Result<"
+  any_patterns: "crate::"
+  forbidden_patterns: "const std = @import"
+  forbidden_patterns: "func "
+  boost: 0.32
+}

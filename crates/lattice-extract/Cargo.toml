@@ -22,6 +22,7 @@ corpus-scip = []
 corpus-manifests = []
 corpus-git = []
 plugin-subprocess = []
+fallback-generic = []
 default = [
     "lang-rust",
     "lang-dart",
@@ -38,12 +39,14 @@ default = [
     "corpus-manifests",
     "corpus-git",
     "plugin-subprocess",
+    "fallback-generic",
 ]
 
 [dependencies]
 anyhow.workspace = true
 ignore.workspace = true
 lattice-core.workspace = true
+prost.workspace = true
 rayon.workspace = true
 serde_json.workspace = true
 serde_yaml_ng = { workspace = true, optional = true }

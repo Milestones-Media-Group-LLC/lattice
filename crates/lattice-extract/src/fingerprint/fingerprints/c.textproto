@@ -1,0 +1,75 @@
+# proto-file: mmg/graph/v1/fingerprint.proto
+# proto-message: mmg.graph.v1.LanguageFingerprint
+
+schema_version: 1
+language: "c"
+extensions: "c"
+ambiguous_extensions: "h"
+ridges {
+  kind: RIDGE_KIND_LEXICAL_KEYWORDS
+  precision_weight: 1.5
+  features { key: "typedef" weight: 0.95 }
+  features { key: "size_t" weight: 0.95 }
+  features { key: "int64_t" weight: 0.9 }
+  features { key: "int32_t" weight: 0.9 }
+  features { key: "uint32_t" weight: 0.9 }
+  features { key: "struct" weight: 0.7 }
+  features { key: "sizeof" weight: 0.85 }
+  features { key: "static" weight: 0.5 }
+}
+ridges {
+  kind: RIDGE_KIND_OPERATOR_BIGRAMS
+  precision_weight: 1.1
+  features { key: "#include" weight: 0.9 }
+  features { key: "#ifndef" weight: 0.95 }
+  features { key: "#define" weight: 0.9 }
+  features { key: "->" weight: 0.7 }
+}
+ridges {
+  kind: RIDGE_KIND_STRUCTURAL_GEOMETRY
+  precision_weight: 1.2
+  features { key: "semi_high" weight: 0.95 }
+  features { key: "braces" weight: 0.9 }
+  features { key: "c_comment" weight: 0.8 }
+  features { key: "preproc_hash" weight: 0.95 }
+}
+ridges {
+  kind: RIDGE_KIND_DECLARATION_SYNTAX
+  precision_weight: 1.2
+  features { key: "param_type_name" weight: 0.9 }
+  features { key: "decl_c_method" weight: 0.8 }
+}
+ridges {
+  kind: RIDGE_KIND_IMPORT_ERROR_IDIOMS
+  precision_weight: 1.3
+  features { key: "imp_include_c" weight: 0.95 }
+  features { key: "imp_include" weight: 0.85 }
+  features { key: "no_err_idioms" weight: 0.7 }
+}
+profile {
+  comment_style: COMMENT_STYLE_C_STYLE
+  preprocessor_hash: true
+  string_style: STRING_DELIMITER_STYLE_DOUBLE_WITH_CHAR_SINGLE
+  block_style: BLOCK_DELIMITER_STYLE_BRACES
+  param_style: PARAM_SYNTAX_STYLE_TYPE_NAME
+  type_keywords: "struct"
+  type_keywords: "enum"
+  import_prefixes: "#include "
+}
+tie_breakers {
+  id: "c-vs-cpp-pure-c"
+  competitor_languages: "cpp"
+  any_patterns: "#include <stdio.h>"
+  any_patterns: "#include <stdlib.h>"
+  any_patterns: "#include <stdint.h>"
+  any_patterns: "typedef struct"
+  any_patterns: "malloc("
+  any_patterns: "printf("
+  forbidden_patterns: "namespace "
+  forbidden_patterns: "class "
+  forbidden_patterns: "template<"
+  forbidden_patterns: "std::"
+  forbidden_patterns: "nullptr"
+  forbidden_patterns: "constexpr"
+  boost: 0.3
+}

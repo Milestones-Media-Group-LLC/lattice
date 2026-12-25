@@ -11,6 +11,21 @@ contracts:
     verification:
       - crates/lattice-core/src/lib.rs
 
+  - id: semantic_overlay
+    authority:
+      - docs/decisions/adr-agent-enhanced-graphs.md
+      - crates/lattice-core/src/overlay.rs
+      - crates/lattice-graph/src/overlay.rs
+    implementation:
+      - crates/lattice-core/src/overlay.rs
+      - crates/lattice-graph/src/overlay.rs
+      - crates/lattice-app/src/assist.rs
+      - crates/lattice-app/src/mcp_modules.rs
+      - crates/lattice-cli/src/main.rs
+    consumers: [lattice_graph, lattice_app, lattice_cli]
+    verification:
+      - crates/lattice-graph/src/overlay.rs
+
   - id: service_contracts
     authority:
       - .context/standards/invariants.md
