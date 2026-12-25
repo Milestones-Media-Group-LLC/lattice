@@ -7,8 +7,10 @@ use crate::{
 };
 use anyhow::{anyhow, bail, Result};
 pub use mmg_public_proto::graph::v1::{
-    AdapterCapability, AdapterManifest, AdapterRuntime, CallableMetrics,
-    FileAnalysis as ProtoFileAnalysis, FileAnalysisRequest, FileComplexityMetrics,
+    AdapterCapability, AdapterManifest, AdapterRuntime, BlockDelimiterStyle, CallableMetrics,
+    CommentStyle, FileAnalysis as ProtoFileAnalysis, FileAnalysisRequest, FileComplexityMetrics,
+    FingerprintBundle, LanguageFingerprint, LanguageProfile, ParamSyntaxStyle, RidgeFeature,
+    RidgeKind, RidgeScoreCard, RidgeVector, SignalFusionResult, StringDelimiterStyle,
     UnknownEdgeMarker,
 };
 use serde::{Deserialize, Serialize};
@@ -17,6 +19,8 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 pub const ADAPTER_MANIFEST_SCHEMA_VERSION: u32 = mmg_public_proto::ADAPTER_MANIFEST_SCHEMA_VERSION;
+pub const LANGUAGE_FINGERPRINT_SCHEMA_VERSION: u32 =
+    mmg_public_proto::LANGUAGE_FINGERPRINT_SCHEMA_VERSION;
 pub const MAX_ADAPTER_INPUT_BYTES: usize = 2 * 1024 * 1024;
 pub const DEFAULT_PLUGIN_TIMEOUT_MS: u32 = 10_000;
 pub const MAX_PLUGIN_TIMEOUT_MS: u32 = 60_000;

@@ -40,7 +40,11 @@ pub mod scip;
 #[cfg(feature = "fallback-generic")]
 pub mod generic;
 #[cfg(feature = "fallback-generic")]
+mod generic_decls;
+#[cfg(feature = "fallback-generic")]
 mod generic_lexer;
+#[cfg(feature = "fallback-generic")]
+mod generic_scanner;
 #[cfg(feature = "plugin-subprocess")]
 pub mod subprocess;
 
