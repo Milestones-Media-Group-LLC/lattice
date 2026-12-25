@@ -44,6 +44,27 @@ fn parse_shebang(source: &str) -> Option<String> {
     (!clean.is_empty()).then_some(clean)
 }
 
+fn parse_syntax_anchor(source: &str) -> Option<String> {
+    let head = source.get(..source.len().min(512)).unwrap_or(source);
+    let dart_anchors = [
+        "import 'package:",
+        "import \"package:",
+        "import 'dart:",
+        "import \"dart:",
+    ];
+    if dart_anchors.iter().any(|a| head.contains(a)) {
+        return Some("dart".to_string());
+    }
+    if head.contains("<?php") {
+        return Some("php".to_string());
+    }
+    None
+}
+
+fn parse_shebang_or_anchor(source: &str) -> Option<String> {
+    parse_shebang(source).or_else(|| parse_syntax_anchor(source))
+}
+
 fn strip_strings_preserve_lines(source: &str) -> String {
     let mut out = String::with_capacity(source.len());
     let bytes = source.as_bytes();
@@ -361,7 +382,7 @@ pub fn extract_input_ridges(rel_path: Option<&str>, source: &str) -> InputRidges
     InputRidges {
         extension,
         filename,
-        shebang: parse_shebang(source),
+        shebang: parse_shebang_or_anchor(source),
         ridges: vec![
             normalize_ridge(RidgeKind::LexicalKeywords, lex, 6.0),
             normalize_ridge(RidgeKind::OperatorBigrams, ops, 2.5),
