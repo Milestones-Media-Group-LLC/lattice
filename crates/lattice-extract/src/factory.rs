@@ -1,6 +1,7 @@
 //! Factory Pattern (`AdapterFactory`) instantiating built-in AST, generic fallback, and
 //! manifest-driven plugin adapters onto [`SpineAdapter`].
 
+#[allow(unused_imports)]
 use crate::extractors;
 use crate::ExtractorRegistry;
 use anyhow::{anyhow, bail, Result};
