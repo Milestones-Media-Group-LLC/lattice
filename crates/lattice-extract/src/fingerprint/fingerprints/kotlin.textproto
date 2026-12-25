@@ -1,0 +1,77 @@
+# proto-file: mmg/graph/v1/fingerprint.proto
+# proto-message: mmg.graph.v1.LanguageFingerprint
+
+schema_version: 1
+language: "kotlin"
+extensions: "kt"
+extensions: "kts"
+ridges {
+  kind: RIDGE_KIND_LEXICAL_KEYWORDS
+  precision_weight: 1.5
+  features { key: "fun" weight: 0.95 }
+  features { key: "val" weight: 0.9 }
+  features { key: "data" weight: 0.8 }
+  features { key: "object" weight: 0.7 }
+  features { key: "when" weight: 0.85 }
+  features { key: "companion" weight: 0.9 }
+  features { key: "sealed" weight: 0.7 }
+  features { key: "boolean" weight: 0.6 }
+}
+ridges {
+  kind: RIDGE_KIND_OPERATOR_BIGRAMS
+  precision_weight: 1.1
+  features { key: "?." weight: 0.7 }
+  features { key: "?:" weight: 0.85 }
+  features { key: "->" weight: 0.6 }
+  features { key: "::" weight: 0.5 }
+}
+ridges {
+  kind: RIDGE_KIND_STRUCTURAL_GEOMETRY
+  precision_weight: 1.1
+  features { key: "semi_low" weight: 0.9 }
+  features { key: "braces" weight: 0.9 }
+  features { key: "c_comment" weight: 0.8 }
+  features { key: "colon_type" weight: 0.9 }
+}
+ridges {
+  kind: RIDGE_KIND_DECLARATION_SYNTAX
+  precision_weight: 1.4
+  features { key: "decl_fun" weight: 0.98 }
+  features { key: "param_colon" weight: 0.9 }
+  features { key: "ret_colon" weight: 0.85 }
+}
+ridges {
+  kind: RIDGE_KIND_IMPORT_ERROR_IDIOMS
+  precision_weight: 1.1
+  features { key: "imp_import" weight: 0.7 }
+  features { key: "err_catch" weight: 0.85 }
+}
+profile {
+  comment_style: COMMENT_STYLE_C_STYLE
+  string_style: STRING_DELIMITER_STYLE_TRIPLE_QUOTED
+  block_style: BLOCK_DELIMITER_STYLE_BRACES
+  param_style: PARAM_SYNTAX_STYLE_NAME_COLON_TYPE
+  catch_keywords: "catch"
+  fn_keywords: "fun"
+  type_keywords: "class"
+  type_keywords: "interface"
+  type_keywords: "object"
+  type_keywords: "enum"
+  import_prefixes: "import "
+}
+tie_breakers {
+  id: "kotlin-vs-jvm-swift"
+  competitor_languages: "java"
+  competitor_languages: "swift"
+  competitor_languages: "dart"
+  any_patterns: "data class "
+  any_patterns: "fun "
+  any_patterns: "val "
+  any_patterns: "when ("
+  any_patterns: "companion object"
+  any_patterns: "sealed interface "
+  forbidden_patterns: "func "
+  forbidden_patterns: "guard let "
+  forbidden_patterns: "public static void"
+  boost: 0.3
+}

@@ -1,0 +1,74 @@
+# proto-file: mmg/graph/v1/fingerprint.proto
+# proto-message: mmg.graph.v1.LanguageFingerprint
+
+schema_version: 1
+language: "python"
+extensions: "py"
+extensions: "pyi"
+shebang_interpreters: "python"
+shebang_interpreters: "python3"
+ridges {
+  kind: RIDGE_KIND_LEXICAL_KEYWORDS
+  precision_weight: 1.5
+  features { key: "def" weight: 0.8 }
+  features { key: "elif" weight: 0.95 }
+  features { key: "none" weight: 0.7 }
+  features { key: "self" weight: 0.6 }
+  features { key: "pass" weight: 0.8 }
+  features { key: "lambda" weight: 0.7 }
+  features { key: "from" weight: 0.7 }
+  features { key: "dataclass" weight: 0.8 }
+}
+ridges {
+  kind: RIDGE_KIND_OPERATOR_BIGRAMS
+  precision_weight: 1.1
+  features { key: "->" weight: 0.7 }
+  features { key: "//" weight: 0.7 }
+  features { key: "**" weight: 0.6 }
+}
+ridges {
+  kind: RIDGE_KIND_STRUCTURAL_GEOMETRY
+  precision_weight: 1.2
+  features { key: "semi_low" weight: 0.9 }
+  features { key: "indent_colon" weight: 0.95 }
+  features { key: "hash_comment" weight: 0.9 }
+  features { key: "colon_type" weight: 0.6 }
+}
+ridges {
+  kind: RIDGE_KIND_DECLARATION_SYNTAX
+  precision_weight: 1.3
+  features { key: "decl_def_colon" weight: 0.95 }
+  features { key: "ret_arrow" weight: 0.7 }
+  features { key: "param_colon" weight: 0.7 }
+}
+ridges {
+  kind: RIDGE_KIND_IMPORT_ERROR_IDIOMS
+  precision_weight: 1.2
+  features { key: "imp_from_import" weight: 0.9 }
+  features { key: "imp_import" weight: 0.6 }
+  features { key: "err_except" weight: 0.95 }
+}
+profile {
+  comment_style: COMMENT_STYLE_HASH
+  string_style: STRING_DELIMITER_STYLE_TRIPLE_QUOTED
+  block_style: BLOCK_DELIMITER_STYLE_INDENT_COLON
+  param_style: PARAM_SYNTAX_STYLE_NAME_COLON_TYPE
+  catch_keywords: "except"
+  fn_keywords: "def"
+  type_keywords: "class"
+  import_prefixes: "import "
+  import_prefixes: "from "
+}
+tie_breakers {
+  id: "python-vs-scripting"
+  competitor_languages: "ruby"
+  competitor_languages: "shell"
+  any_patterns: "elif "
+  any_patterns: "self."
+  any_patterns: "__init__"
+  any_patterns: "except "
+  forbidden_patterns: "rescue "
+  forbidden_patterns: "fi\n"
+  forbidden_patterns: "done\n"
+  boost: 0.3
+}

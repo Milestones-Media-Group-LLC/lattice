@@ -1,0 +1,76 @@
+# proto-file: mmg/graph/v1/fingerprint.proto
+# proto-message: mmg.graph.v1.LanguageFingerprint
+
+schema_version: 1
+language: "csharp"
+extensions: "cs"
+ridges {
+  kind: RIDGE_KIND_LEXICAL_KEYWORDS
+  precision_weight: 1.5
+  features { key: "namespace" weight: 0.85 }
+  features { key: "using" weight: 0.9 }
+  features { key: "foreach" weight: 0.95 }
+  features { key: "public" weight: 0.7 }
+  features { key: "bool" weight: 0.7 }
+  features { key: "readonly" weight: 0.7 }
+  features { key: "record" weight: 0.7 }
+  features { key: "var" weight: 0.6 }
+}
+ridges {
+  kind: RIDGE_KIND_OPERATOR_BIGRAMS
+  precision_weight: 1.0
+  features { key: "=>" weight: 0.7 }
+  features { key: "?." weight: 0.6 }
+  features { key: "??" weight: 0.7 }
+}
+ridges {
+  kind: RIDGE_KIND_STRUCTURAL_GEOMETRY
+  precision_weight: 1.0
+  features { key: "semi_high" weight: 0.95 }
+  features { key: "braces" weight: 0.9 }
+  features { key: "c_comment" weight: 0.8 }
+}
+ridges {
+  kind: RIDGE_KIND_DECLARATION_SYNTAX
+  precision_weight: 1.3
+  features { key: "vis_public" weight: 0.85 }
+  features { key: "param_type_name" weight: 0.9 }
+  features { key: "decl_c_method" weight: 0.8 }
+}
+ridges {
+  kind: RIDGE_KIND_IMPORT_ERROR_IDIOMS
+  precision_weight: 1.3
+  features { key: "imp_using" weight: 0.95 }
+  features { key: "err_catch" weight: 0.85 }
+}
+profile {
+  comment_style: COMMENT_STYLE_C_STYLE
+  preprocessor_hash: true
+  string_style: STRING_DELIMITER_STYLE_DOUBLE_WITH_CHAR_SINGLE
+  block_style: BLOCK_DELIMITER_STYLE_BRACES
+  param_style: PARAM_SYNTAX_STYLE_TYPE_NAME
+  catch_keywords: "catch"
+  type_keywords: "class"
+  type_keywords: "struct"
+  type_keywords: "interface"
+  type_keywords: "enum"
+  type_keywords: "record"
+  import_prefixes: "using "
+}
+tie_breakers {
+  id: "csharp-vs-cfamily"
+  competitor_languages: "java"
+  competitor_languages: "dart"
+  competitor_languages: "cpp"
+  any_patterns: "using System"
+  any_patterns: "Console.Write"
+  any_patterns: "namespace "
+  any_patterns: "async Task"
+  any_patterns: "readonly "
+  any_patterns: "decimal "
+  any_patterns: "IEnumerable<"
+  forbidden_patterns: "System.out."
+  forbidden_patterns: "#include"
+  forbidden_patterns: "package:flutter"
+  boost: 0.3
+}

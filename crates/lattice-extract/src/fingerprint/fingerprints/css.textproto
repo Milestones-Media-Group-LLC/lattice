@@ -1,0 +1,49 @@
+# proto-file: mmg/graph/v1/fingerprint.proto
+# proto-message: mmg.graph.v1.LanguageFingerprint
+
+schema_version: 1
+language: "css"
+extensions: "css"
+ridges {
+  kind: RIDGE_KIND_LEXICAL_KEYWORDS
+  precision_weight: 1.4
+  features { key: "display" weight: 0.8 }
+  features { key: "margin" weight: 0.8 }
+  features { key: "padding" weight: 0.8 }
+  features { key: "color" weight: 0.7 }
+  features { key: "background" weight: 0.8 }
+  features { key: "flex" weight: 0.8 }
+  features { key: "grid" weight: 0.7 }
+  features { key: "@media" weight: 0.9 }
+}
+ridges {
+  kind: RIDGE_KIND_OPERATOR_BIGRAMS
+  precision_weight: 1.1
+  features { key: "--" weight: 0.6 }
+  features { key: "px" weight: 0.9 }
+  features { key: "rem" weight: 0.9 }
+}
+ridges {
+  kind: RIDGE_KIND_STRUCTURAL_GEOMETRY
+  precision_weight: 1.3
+  features { key: "semi_high" weight: 0.9 }
+  features { key: "braces" weight: 0.9 }
+  features { key: "css_props" weight: 0.98 }
+}
+ridges {
+  kind: RIDGE_KIND_DECLARATION_SYNTAX
+  precision_weight: 1.2
+  features { key: "no_fn_decls" weight: 0.95 }
+}
+ridges {
+  kind: RIDGE_KIND_IMPORT_ERROR_IDIOMS
+  precision_weight: 0.8
+  features { key: "no_err_idioms" weight: 0.8 }
+}
+profile {
+  comment_style: COMMENT_STYLE_C_STYLE
+  string_style: STRING_DELIMITER_STYLE_DOUBLE_AND_SINGLE
+  block_style: BLOCK_DELIMITER_STYLE_BRACES
+  param_style: PARAM_SYNTAX_STYLE_UNTYPED
+  import_prefixes: "@import "
+}

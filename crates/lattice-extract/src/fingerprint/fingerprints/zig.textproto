@@ -1,0 +1,72 @@
+# proto-file: mmg/graph/v1/fingerprint.proto
+# proto-message: mmg.graph.v1.LanguageFingerprint
+
+schema_version: 1
+language: "zig"
+extensions: "zig"
+ridges {
+  kind: RIDGE_KIND_LEXICAL_KEYWORDS
+  precision_weight: 1.5
+  features { key: "pub" weight: 0.6 }
+  features { key: "fn" weight: 0.8 }
+  features { key: "const" weight: 0.6 }
+  features { key: "var" weight: 0.6 }
+  features { key: "comptime" weight: 0.98 }
+  features { key: "defer" weight: 0.7 }
+  features { key: "errdefer" weight: 0.98 }
+  features { key: "@import" weight: 0.98 }
+}
+ridges {
+  kind: RIDGE_KIND_OPERATOR_BIGRAMS
+  precision_weight: 1.3
+  features { key: "@import" weight: 0.98 }
+  features { key: "@div" weight: 0.9 }
+  features { key: "[]const" weight: 0.95 }
+  features { key: ".{" weight: 0.8 }
+}
+ridges {
+  kind: RIDGE_KIND_STRUCTURAL_GEOMETRY
+  precision_weight: 1.1
+  features { key: "semi_high" weight: 0.9 }
+  features { key: "braces" weight: 0.9 }
+  features { key: "c_comment" weight: 0.8 }
+  features { key: "colon_type" weight: 0.85 }
+}
+ridges {
+  kind: RIDGE_KIND_DECLARATION_SYNTAX
+  precision_weight: 1.3
+  features { key: "decl_fn" weight: 0.85 }
+  features { key: "param_colon" weight: 0.9 }
+  features { key: "vis_pub" weight: 0.8 }
+}
+ridges {
+  kind: RIDGE_KIND_IMPORT_ERROR_IDIOMS
+  precision_weight: 1.2
+  features { key: "imp_zig" weight: 0.98 }
+}
+profile {
+  comment_style: COMMENT_STYLE_C_STYLE
+  string_style: STRING_DELIMITER_STYLE_DOUBLE_WITH_CHAR_SINGLE
+  block_style: BLOCK_DELIMITER_STYLE_BRACES
+  param_style: PARAM_SYNTAX_STYLE_NAME_COLON_TYPE
+  catch_keywords: "catch"
+  fn_keywords: "fn"
+  type_keywords: "struct"
+  type_keywords: "enum"
+  import_prefixes: "@import("
+}
+tie_breakers {
+  id: "zig-vs-systems"
+  competitor_languages: "rust"
+  competitor_languages: "c"
+  competitor_languages: "cpp"
+  any_patterns: "@import("
+  any_patterns: "const std = @import"
+  any_patterns: "comptime "
+  any_patterns: "errdefer "
+  any_patterns: "std.mem."
+  forbidden_patterns: "impl "
+  forbidden_patterns: "#include"
+  forbidden_patterns: "crate::"
+  boost: 0.35
+}

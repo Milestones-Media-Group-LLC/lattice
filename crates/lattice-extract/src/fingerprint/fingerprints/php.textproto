@@ -1,0 +1,74 @@
+# proto-file: mmg/graph/v1/fingerprint.proto
+# proto-message: mmg.graph.v1.LanguageFingerprint
+
+schema_version: 1
+language: "php"
+extensions: "php"
+shebang_interpreters: "php"
+ridges {
+  kind: RIDGE_KIND_LEXICAL_KEYWORDS
+  precision_weight: 1.5
+  features { key: "<?php" weight: 0.99 }
+  features { key: "function" weight: 0.7 }
+  features { key: "namespace" weight: 0.7 }
+  features { key: "foreach" weight: 0.8 }
+  features { key: "array" weight: 0.7 }
+  features { key: "public" weight: 0.6 }
+  features { key: "declare" weight: 0.85 }
+  features { key: "$this" weight: 0.95 }
+}
+ridges {
+  kind: RIDGE_KIND_OPERATOR_BIGRAMS
+  precision_weight: 1.3
+  features { key: "<?php" weight: 0.99 }
+  features { key: "->" weight: 0.8 }
+  features { key: "$this" weight: 0.95 }
+  features { key: "===" weight: 0.7 }
+}
+ridges {
+  kind: RIDGE_KIND_STRUCTURAL_GEOMETRY
+  precision_weight: 1.1
+  features { key: "semi_high" weight: 0.9 }
+  features { key: "braces" weight: 0.9 }
+  features { key: "php_sigil" weight: 0.98 }
+}
+ridges {
+  kind: RIDGE_KIND_DECLARATION_SYNTAX
+  precision_weight: 1.3
+  features { key: "decl_function" weight: 0.8 }
+  features { key: "vis_public" weight: 0.8 }
+  features { key: "ret_colon" weight: 0.7 }
+}
+ridges {
+  kind: RIDGE_KIND_IMPORT_ERROR_IDIOMS
+  precision_weight: 1.1
+  features { key: "imp_use" weight: 0.85 }
+  features { key: "err_catch" weight: 0.85 }
+}
+profile {
+  comment_style: COMMENT_STYLE_C_STYLE
+  string_style: STRING_DELIMITER_STYLE_DOUBLE_AND_SINGLE
+  block_style: BLOCK_DELIMITER_STYLE_BRACES
+  param_style: PARAM_SYNTAX_STYLE_TYPE_NAME
+  catch_keywords: "catch"
+  fn_keywords: "function"
+  type_keywords: "class"
+  type_keywords: "interface"
+  type_keywords: "trait"
+  type_keywords: "enum"
+  import_prefixes: "use "
+  import_prefixes: "require "
+  import_prefixes: "include "
+}
+tie_breakers {
+  id: "php-vs-web"
+  competitor_languages: "shell"
+  competitor_languages: "java"
+  competitor_languages: "typescript"
+  competitor_languages: "csharp"
+  any_patterns: "<?php"
+  any_patterns: "$this->"
+  any_patterns: "function __construct"
+  any_patterns: "declare(strict_types=1)"
+  boost: 0.4
+}

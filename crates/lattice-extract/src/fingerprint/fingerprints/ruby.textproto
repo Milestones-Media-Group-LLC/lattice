@@ -1,0 +1,73 @@
+# proto-file: mmg/graph/v1/fingerprint.proto
+# proto-message: mmg.graph.v1.LanguageFingerprint
+
+schema_version: 1
+language: "ruby"
+extensions: "rb"
+filenames: "Rakefile"
+filenames: "Gemfile"
+shebang_interpreters: "ruby"
+ridges {
+  kind: RIDGE_KIND_LEXICAL_KEYWORDS
+  precision_weight: 1.5
+  features { key: "def" weight: 0.75 }
+  features { key: "end" weight: 0.95 }
+  features { key: "elsif" weight: 0.95 }
+  features { key: "attr_reader" weight: 0.95 }
+  features { key: "attr_accessor" weight: 0.95 }
+  features { key: "nil" weight: 0.6 }
+  features { key: "puts" weight: 0.8 }
+  features { key: "begin" weight: 0.8 }
+}
+ridges {
+  kind: RIDGE_KIND_OPERATOR_BIGRAMS
+  precision_weight: 1.1
+  features { key: "=>" weight: 0.8 }
+  features { key: "#{" weight: 0.9 }
+  features { key: "&&" weight: 0.6 }
+}
+ridges {
+  kind: RIDGE_KIND_STRUCTURAL_GEOMETRY
+  precision_weight: 1.3
+  features { key: "semi_low" weight: 0.9 }
+  features { key: "keyword_end" weight: 0.98 }
+  features { key: "hash_comment" weight: 0.9 }
+}
+ridges {
+  kind: RIDGE_KIND_DECLARATION_SYNTAX
+  precision_weight: 1.3
+  features { key: "decl_def_end" weight: 0.98 }
+}
+ridges {
+  kind: RIDGE_KIND_IMPORT_ERROR_IDIOMS
+  precision_weight: 1.3
+  features { key: "imp_require" weight: 0.95 }
+  features { key: "err_rescue" weight: 0.98 }
+}
+profile {
+  comment_style: COMMENT_STYLE_HASH
+  string_style: STRING_DELIMITER_STYLE_DOUBLE_AND_SINGLE
+  block_style: BLOCK_DELIMITER_STYLE_KEYWORD_END
+  param_style: PARAM_SYNTAX_STYLE_UNTYPED
+  catch_keywords: "rescue"
+  fn_keywords: "def"
+  type_keywords: "class"
+  type_keywords: "module"
+  import_prefixes: "require "
+  import_prefixes: "require_relative "
+}
+tie_breakers {
+  id: "ruby-vs-scripting"
+  competitor_languages: "python"
+  competitor_languages: "shell"
+  any_patterns: "attr_reader"
+  any_patterns: "attr_accessor"
+  any_patterns: "require_relative"
+  any_patterns: "rescue "
+  any_patterns: "elsif "
+  any_patterns: "do |"
+  forbidden_patterns: "elif "
+  forbidden_patterns: "except "
+  forbidden_patterns: "fi\n"
+  boost: 0.3
+}
