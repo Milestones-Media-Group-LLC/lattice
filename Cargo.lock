@@ -557,6 +557,10 @@ dependencies = [
  "anyhow",
  "lattice-core",
  "tree-sitter",
+ "tree-sitter-dart",
+ "tree-sitter-python",
+ "tree-sitter-rust",
+ "tree-sitter-typescript",
 ]
 
 [[package]]
