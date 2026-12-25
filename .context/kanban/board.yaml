@@ -344,7 +344,7 @@ tasks:
       - crates/lattice-extract/src/ast.rs
       - crates/lattice-extract/src/extractors/mod.rs
       - crates/lattice-extract/src/extractors/markdown.rs
-      - crates/lattice-extract/src/extractors/support.rs
+      - crates/lattice-ts-spine/src/support.rs
       - crates/lattice-extract/tests/ast.rs
       - crates/lattice-extract/tests/process_isolation.rs
       - .github/workflows/ci.yml
@@ -401,9 +401,9 @@ tasks:
       - crates/lattice-extract/src/lib.rs
       - crates/lattice-extract/src/ast.rs
       - crates/lattice-extract/src/extractors/mod.rs
-      - crates/lattice-extract/src/extractors/support.rs
-      - crates/lattice-extract/src/extractors/html.rs
-      - crates/lattice-extract/src/extractors/css.rs
+      - crates/lattice-ts-spine/src/support.rs
+      - languages/lattice-lang-html/src/lib.rs
+      - languages/lattice-lang-css/src/lib.rs
       - crates/lattice-extract/tests/ast.rs
       - crates/lattice-graph/src/resolvers.rs
       - crates/lattice-graph/src/semantic.rs
