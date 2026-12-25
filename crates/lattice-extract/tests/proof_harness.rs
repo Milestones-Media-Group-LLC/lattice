@@ -1,5 +1,13 @@
 //! Executable 5-Obligation Proof Harness (Rosetta L1-L3, Self-Differential Oracle,
 //! Metamorphic String/Comment Immunity, and Adversarial Totality/Determinism Laws).
+#![cfg(all(
+    feature = "fallback-generic",
+    feature = "lang-rust",
+    feature = "lang-go",
+    feature = "lang-python",
+    feature = "lang-js-ts",
+    feature = "lang-dart"
+))]
 
 use lattice_core::{
     sha256_hex, AdapterCapability, AdapterRuntime, Confidence, EdgeKind, FileAnalysis,
