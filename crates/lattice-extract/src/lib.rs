@@ -4,6 +4,7 @@
 pub mod ast;
 pub mod extractors;
 pub mod factory;
+pub mod fingerprint;
 pub mod spine;
 
 #[cfg(feature = "ast-core")]
@@ -14,6 +15,9 @@ pub use extractors::generic::{
     GENERIC_FALLBACK_EXTENSIONS,
 };
 pub use factory::AdapterFactory;
+pub use fingerprint::{
+    builtin_fingerprints, profile_for_language, FusionConfig, PairwiseSeparation, RidgeIdentifier,
+};
 pub use spine::SpineAdapter;
 
 #[cfg(feature = "corpus-git")]

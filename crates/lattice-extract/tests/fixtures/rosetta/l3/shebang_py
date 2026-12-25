@@ -1,0 +1,5 @@
+#!/usr/bin/env python3
+import sys
+
+def greet(name: str) -> str:
+    return f"hello {name}"
