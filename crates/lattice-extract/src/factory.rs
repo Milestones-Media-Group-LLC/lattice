@@ -127,28 +127,31 @@ fn build_builtin(id: &str) -> Result<Arc<dyn FileExtractor>> {
         .ok_or_else(|| anyhow!("unknown built-in adapter id '{id}'"))
 }
 
+#[allow(dead_code)]
+fn mount_language_package(reg: &mut ExtractorRegistry, pkg: &dyn lattice_core::LanguagePackage) {
+    for ext in pkg.extractors() {
+        add_builtin_file(reg, ext);
+    }
+}
+
 fn register_builtin_ast(reg: &mut ExtractorRegistry) {
     let _ = reg;
     #[cfg(feature = "lang-rust")]
-    add_builtin_file(reg, Arc::new(extractors::rust::RustExtractor));
+    mount_language_package(reg, &extractors::rust::RustLanguagePackage);
     #[cfg(feature = "lang-dart")]
-    add_builtin_file(reg, Arc::new(extractors::dart::DartExtractor));
+    mount_language_package(reg, &extractors::dart::DartLanguagePackage);
     #[cfg(feature = "lang-go")]
-    add_builtin_file(reg, Arc::new(extractors::go::GoExtractor));
+    mount_language_package(reg, &extractors::go::GoLanguagePackage);
     #[cfg(feature = "lang-python")]
-    add_builtin_file(reg, Arc::new(extractors::python::PythonExtractor));
+    mount_language_package(reg, &extractors::python::PythonLanguagePackage);
     #[cfg(feature = "lang-js-ts")]
-    {
-        add_builtin_file(reg, Arc::new(extractors::js_ts::TypeScriptExtractor));
-        add_builtin_file(reg, Arc::new(extractors::js_ts::TsxExtractor));
-        add_builtin_file(reg, Arc::new(extractors::js_ts::JavaScriptExtractor));
-    }
+    mount_language_package(reg, &extractors::js_ts::JsTsLanguagePackage);
     #[cfg(feature = "lang-proto")]
-    add_builtin_file(reg, Arc::new(extractors::proto::ProtoExtractor));
+    mount_language_package(reg, &extractors::proto::ProtoLanguagePackage);
     #[cfg(feature = "lang-html")]
-    add_builtin_file(reg, Arc::new(extractors::html::HtmlExtractor));
+    mount_language_package(reg, &extractors::html::HtmlLanguagePackage);
     #[cfg(feature = "lang-css")]
-    add_builtin_file(reg, Arc::new(extractors::css::CssExtractor));
+    mount_language_package(reg, &extractors::css::CssLanguagePackage);
 }
 
 fn register_builtin_docs(reg: &mut ExtractorRegistry) {

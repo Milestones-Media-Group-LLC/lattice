@@ -1,9 +1,33 @@
-use lattice_core::{EdgeKind, NodeKind};
-use tree_sitter::Node as TsNode;
+//! Self-contained CSS Tier-1 AST Language MFE (`lattice-lang-css`).
+#![forbid(unsafe_code)]
 
-use super::support::{
-    clean_local_web_ref, collapse_whitespace_truncated, LanguageSpec, TsExtractCtx,
+use lattice_core::{EdgeKind, FileExtractor, LanguageFingerprint, LanguagePackage, NodeKind};
+use lattice_ts_spine::{
+    clean_local_web_ref, collapse_whitespace_truncated, tree_sitter::Node as TsNode, LanguageSpec,
+    TsExtractCtx,
 };
+use std::sync::Arc;
+
+pub const FINGERPRINT_TEXTPROTO: &str = include_str!("../fingerprint.textproto");
+
+pub fn language() -> lattice_ts_spine::tree_sitter::Language {
+    tree_sitter_css::LANGUAGE.into()
+}
+
+#[derive(Debug, Default, Clone, Copy)]
+pub struct CssLanguagePackage;
+
+impl LanguagePackage for CssLanguagePackage {
+    fn language(&self) -> &'static str {
+        "css"
+    }
+    fn fingerprint(&self) -> Option<LanguageFingerprint> {
+        LanguageFingerprint::from_textproto(FINGERPRINT_TEXTPROTO).ok()
+    }
+    fn extractors(&self) -> Vec<Arc<dyn FileExtractor>> {
+        vec![Arc::new(CssExtractor)]
+    }
+}
 
 fn css_spec() -> LanguageSpec {
     LanguageSpec {
@@ -12,12 +36,12 @@ fn css_spec() -> LanguageSpec {
         language: "css",
         complexity_lang: "css",
         extensions: &["css"],
-        grammar: || tree_sitter_css::LANGUAGE.into(),
+        grammar: language,
         visit: visit_css,
     }
 }
 
-crate::impl_ts_extractor!(CssExtractor, css_spec, "extractor.ast.css", "0.1.0");
+lattice_ts_spine::impl_ts_extractor!(CssExtractor, css_spec, "extractor.ast.css", "0.1.0");
 
 fn unquote_css_string(raw: &str) -> &str {
     let trimmed = raw.trim();

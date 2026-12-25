@@ -1,7 +1,49 @@
-use lattice_core::{EdgeKind, NodeKind};
-use tree_sitter::Node as TsNode;
+//! Self-contained JavaScript/TypeScript/TSX Tier-1 AST Language MFE (`lattice-lang-js-ts`).
+#![forbid(unsafe_code)]
 
-use super::support::{last_ident, LanguageSpec, TsExtractCtx};
+use lattice_core::{EdgeKind, FileExtractor, LanguageFingerprint, LanguagePackage, NodeKind};
+use lattice_ts_spine::{last_ident, tree_sitter::Node as TsNode, LanguageSpec, TsExtractCtx};
+use std::sync::Arc;
+
+/// Canonical `.textproto` fingerprint embedded in this language package.
+pub const FINGERPRINT_TEXTPROTO: &str = include_str!("../fingerprint.textproto");
+
+/// Compiled Tree-sitter grammar for TypeScript.
+pub fn language_typescript() -> lattice_ts_spine::tree_sitter::Language {
+    tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into()
+}
+
+/// Compiled Tree-sitter grammar for TSX.
+pub fn language_tsx() -> lattice_ts_spine::tree_sitter::Language {
+    tree_sitter_typescript::LANGUAGE_TSX.into()
+}
+
+/// Compiled Tree-sitter grammar for JavaScript.
+pub fn language_javascript() -> lattice_ts_spine::tree_sitter::Language {
+    tree_sitter_javascript::LANGUAGE.into()
+}
+
+/// Self-contained JS/TS/TSX [`LanguagePackage`] MFE descriptor.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct JsTsLanguagePackage;
+
+impl LanguagePackage for JsTsLanguagePackage {
+    fn language(&self) -> &'static str {
+        "typescript"
+    }
+
+    fn fingerprint(&self) -> Option<LanguageFingerprint> {
+        LanguageFingerprint::from_textproto(FINGERPRINT_TEXTPROTO).ok()
+    }
+
+    fn extractors(&self) -> Vec<Arc<dyn FileExtractor>> {
+        vec![
+            Arc::new(TypeScriptExtractor),
+            Arc::new(TsxExtractor),
+            Arc::new(JavaScriptExtractor),
+        ]
+    }
+}
 
 fn ts_spec() -> LanguageSpec {
     LanguageSpec {
@@ -10,7 +52,7 @@ fn ts_spec() -> LanguageSpec {
         language: "typescript",
         complexity_lang: "typescript",
         extensions: &["ts", "mts", "cts"],
-        grammar: || tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into(),
+        grammar: language_typescript,
         visit: visit_js_ts,
     }
 }
@@ -22,7 +64,7 @@ fn tsx_spec() -> LanguageSpec {
         language: "typescript",
         complexity_lang: "tsx",
         extensions: &["tsx"],
-        grammar: || tree_sitter_typescript::LANGUAGE_TSX.into(),
+        grammar: language_tsx,
         visit: visit_js_ts,
     }
 }
@@ -34,14 +76,14 @@ fn js_spec() -> LanguageSpec {
         language: "javascript",
         complexity_lang: "javascript",
         extensions: &["js", "jsx", "mjs", "cjs"],
-        grammar: || tree_sitter_javascript::LANGUAGE.into(),
+        grammar: language_javascript,
         visit: visit_js_ts,
     }
 }
 
-crate::impl_ts_extractor!(TypeScriptExtractor, ts_spec, "extractor.ast.ts", "0.1.0");
-crate::impl_ts_extractor!(TsxExtractor, tsx_spec, "extractor.ast.tsx", "0.1.0");
-crate::impl_ts_extractor!(JavaScriptExtractor, js_spec, "extractor.ast.js", "0.1.0");
+lattice_ts_spine::impl_ts_extractor!(TypeScriptExtractor, ts_spec, "extractor.ast.ts", "0.1.0");
+lattice_ts_spine::impl_ts_extractor!(TsxExtractor, tsx_spec, "extractor.ast.tsx", "0.1.0");
+lattice_ts_spine::impl_ts_extractor!(JavaScriptExtractor, js_spec, "extractor.ast.js", "0.1.0");
 
 fn visit_js_ts(ctx: &mut TsExtractCtx<'_>, node: TsNode<'_>, owner_id: &str, scope: Option<&str>) {
     match node.kind() {

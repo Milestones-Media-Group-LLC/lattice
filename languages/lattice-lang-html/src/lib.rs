@@ -1,9 +1,28 @@
-use lattice_core::{EdgeKind, NodeKind};
-use tree_sitter::Node as TsNode;
+//! Self-contained HTML/SVG Tier-1 AST Language MFE (`lattice-lang-html`).
+#![forbid(unsafe_code)]
 
-use super::support::{
-    clean_local_web_ref, collapse_whitespace_truncated, LanguageSpec, TsExtractCtx,
+use lattice_core::{EdgeKind, FileExtractor, LanguagePackage, NodeKind};
+use lattice_ts_spine::{
+    clean_local_web_ref, collapse_whitespace_truncated, tree_sitter::Node as TsNode, LanguageSpec,
+    TsExtractCtx,
 };
+use std::sync::Arc;
+
+pub fn language() -> lattice_ts_spine::tree_sitter::Language {
+    tree_sitter_html::LANGUAGE.into()
+}
+
+#[derive(Debug, Default, Clone, Copy)]
+pub struct HtmlLanguagePackage;
+
+impl LanguagePackage for HtmlLanguagePackage {
+    fn language(&self) -> &'static str {
+        "html"
+    }
+    fn extractors(&self) -> Vec<Arc<dyn FileExtractor>> {
+        vec![Arc::new(HtmlExtractor)]
+    }
+}
 
 fn html_spec() -> LanguageSpec {
     LanguageSpec {
@@ -12,12 +31,12 @@ fn html_spec() -> LanguageSpec {
         language: "html",
         complexity_lang: "html",
         extensions: &["html", "htm", "svg"],
-        grammar: || tree_sitter_html::LANGUAGE.into(),
+        grammar: language,
         visit: visit_html,
     }
 }
 
-crate::impl_ts_extractor!(HtmlExtractor, html_spec, "extractor.ast.html", "0.1.0");
+lattice_ts_spine::impl_ts_extractor!(HtmlExtractor, html_spec, "extractor.ast.html", "0.1.0");
 
 fn has_ext_ci(path: &str, ext: &str) -> bool {
     path.rsplit_once('.')

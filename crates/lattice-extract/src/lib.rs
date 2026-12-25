@@ -87,6 +87,17 @@ impl ExtractorRegistry {
         self.register_file(adapter)
     }
 
+    /// Mount all extractors exported by a self-contained [`lattice_core::LanguagePackage`] MFE.
+    pub fn register_language_package(
+        &mut self,
+        pkg: &dyn lattice_core::LanguagePackage,
+    ) -> Result<()> {
+        for ext in pkg.extractors() {
+            self.register_file(ext)?;
+        }
+        Ok(())
+    }
+
     /// Dispatch a single file to its highest-priority matching adapter and return unified
     /// [`FileAnalysis`] (graph + unknown edges + optional complexity).
     pub fn analyze_file(
