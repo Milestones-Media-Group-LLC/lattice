@@ -8,6 +8,7 @@ rust-version.workspace = true
 [dependencies]
 anyhow.workspace = true
 hex.workspace = true
+mmg-public-proto.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

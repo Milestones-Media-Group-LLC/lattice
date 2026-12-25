@@ -1,77 +1,48 @@
-use anyhow::Result;
-use lattice_core::{
-    EdgeKind, FileExtraction, FileExtractor, FileInput, NodeKind, ServiceDescriptor, ServiceKind,
-};
+use lattice_core::{EdgeKind, NodeKind};
 use tree_sitter::Node as TsNode;
 
-use super::path_has_extension;
-use super::support::{find_first_descendant_text, run_ts_extractor, TsExtractCtx};
+use super::support::{find_first_descendant_text, LanguageSpec, TsExtractCtx};
 
-#[derive(Debug, Default, Clone, Copy)]
-pub struct ProtoExtractor;
-
-impl ProtoExtractor {
-    pub const ID: &'static str = "extractor.ast.proto";
-    pub const VERSION: &'static str = "0.1.0";
-}
-
-impl FileExtractor for ProtoExtractor {
-    fn descriptor(&self) -> ServiceDescriptor {
-        ServiceDescriptor {
-            id: Self::ID.to_string(),
-            kind: ServiceKind::Extractor,
-            version: Self::VERSION.to_string(),
-            contract_req: "^1.0".to_string(),
-            priority: 10,
-            capabilities: vec!["proto".to_string()],
-        }
-    }
-
-    fn matches(&self, rel_path: &str) -> bool {
-        path_has_extension(rel_path, &["proto"])
-    }
-
-    fn extract(&self, input: &FileInput<'_>) -> Result<FileExtraction> {
-        let lang = tree_sitter_proto::LANGUAGE.into();
-        run_ts_extractor(
-            &lang,
-            "protobuf",
-            Self::ID,
-            Self::VERSION,
-            input,
-            visit_proto,
-        )
+fn proto_spec() -> LanguageSpec {
+    LanguageSpec {
+        id: ProtoExtractor::ID,
+        version: ProtoExtractor::VERSION,
+        language: "protobuf",
+        complexity_lang: "proto",
+        extensions: &["proto"],
+        grammar: || tree_sitter_proto::LANGUAGE.into(),
+        visit: visit_proto,
     }
 }
+
+crate::impl_ts_extractor!(ProtoExtractor, proto_spec, "extractor.ast.proto", "0.1.0");
 
 fn visit_proto(ctx: &mut TsExtractCtx<'_>, node: TsNode<'_>, owner_id: &str, scope: Option<&str>) {
     match node.kind() {
         "message" => {
             if let Some(name) = find_first_descendant_text(node, "identifier", ctx.source()) {
-                let id =
-                    ctx.add_symbol(owner_id, scope, name.clone(), NodeKind::Message, node, None);
+                let id = ctx.add_symbol(owner_id, scope, name.clone(), NodeKind::Message, node);
                 ctx.walk_children(node, &id, Some(&name), visit_proto);
                 return;
             }
         }
         "enum" => {
             if let Some(name) = find_first_descendant_text(node, "identifier", ctx.source()) {
-                let id = ctx.add_symbol(owner_id, scope, name.clone(), NodeKind::Enum, node, None);
+                let id = ctx.add_symbol(owner_id, scope, name.clone(), NodeKind::Enum, node);
                 ctx.walk_children(node, &id, Some(&name), visit_proto);
                 return;
             }
         }
         "service" => {
             if let Some(name) = find_first_descendant_text(node, "identifier", ctx.source()) {
-                let id =
-                    ctx.add_symbol(owner_id, scope, name.clone(), NodeKind::Service, node, None);
+                let id = ctx.add_symbol(owner_id, scope, name.clone(), NodeKind::Service, node);
                 ctx.walk_children(node, &id, Some(&name), visit_proto);
                 return;
             }
         }
         "rpc" => {
             if let Some(name) = find_first_descendant_text(node, "identifier", ctx.source()) {
-                let _ = ctx.add_symbol(owner_id, scope, name, NodeKind::Rpc, node, None);
+                let _ = ctx.add_symbol(owner_id, scope, name, NodeKind::Rpc, node);
                 return;
             }
         }

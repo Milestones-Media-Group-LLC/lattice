@@ -1,21 +1,181 @@
-use anyhow::{anyhow, Context, Result};
+//! Shared Tree-sitter Strategy (`TreeSitterStrategy` + `LanguageSpec`) running on [`AnalysisSpine`].
+
+use super::complexity::collect_tree_complexity;
+use super::path_has_extension;
+use super::unknown_edges::scan_unknown_edges;
+use anyhow::{anyhow, Result};
 use lattice_core::{
-    file_node_id, normalize_rel, symbol_node_id, Confidence, Edge, EdgeKind, FileExtraction,
-    FileInput, Node, NodeKind, PendingRef,
+    AdapterCapability, AdapterManifest, AdapterRuntime, AnalysisBuilder, EdgeKind, NodeKind,
+    SpineInput, SymbolSpec, SyntaxStrategy, ADAPTER_MANIFEST_SCHEMA_VERSION,
 };
-use std::collections::BTreeMap;
-use std::path::Path;
 use tree_sitter::{Language, Node as TsNode, Parser};
 
+/// Declarative specification for a built-in Tier 1 Tree-sitter language strategy.
+#[derive(Clone, Copy)]
+pub struct LanguageSpec {
+    pub id: &'static str,
+    pub version: &'static str,
+    pub language: &'static str,
+    pub complexity_lang: &'static str,
+    pub extensions: &'static [&'static str],
+    pub grammar: fn() -> Language,
+    pub visit: fn(&mut TsExtractCtx<'_>, TsNode<'_>, &str, Option<&str>),
+}
+
+/// Strategy Pattern implementation shared by every built-in Tree-sitter language extractor.
+///
+/// Parses each file **once**, populating graph nodes/edges/pending_refs, conservative
+/// `unknown_edges`, and (when requested) privacy-preserving `FileComplexityMetrics`.
+#[derive(Clone, Copy)]
+pub struct TreeSitterStrategy {
+    pub spec: LanguageSpec,
+}
+
+impl TreeSitterStrategy {
+    pub const fn new(spec: LanguageSpec) -> Self {
+        Self { spec }
+    }
+}
+
+impl SyntaxStrategy for TreeSitterStrategy {
+    fn manifest(&self) -> AdapterManifest {
+        AdapterManifest {
+            schema_version: ADAPTER_MANIFEST_SCHEMA_VERSION,
+            id: self.spec.id.to_string(),
+            version: self.spec.version.to_string(),
+            contract_req: "^1.0".to_string(),
+            runtime: AdapterRuntime::BuiltinAst as i32,
+            priority: 10,
+            capabilities: vec![
+                AdapterCapability::Graph as i32,
+                AdapterCapability::Complexity as i32,
+            ],
+            extensions: self
+                .spec
+                .extensions
+                .iter()
+                .map(|s| (*s).to_string())
+                .collect(),
+            languages: vec![self.spec.language.to_string()],
+            command: String::new(),
+            args: Vec::new(),
+            pass_env: Vec::new(),
+            timeout_ms: 0,
+            max_output_bytes: 0,
+        }
+    }
+
+    fn matches(&self, rel_path: &str) -> bool {
+        path_has_extension(rel_path, self.spec.extensions)
+    }
+
+    fn analyze_into(
+        &self,
+        input: &SpineInput<'_>,
+        out: &mut AnalysisBuilder,
+        requested: &[AdapterCapability],
+    ) -> Result<()> {
+        let mut parser = Parser::new();
+        let grammar = (self.spec.grammar)();
+        parser.set_language(&grammar).map_err(|e| {
+            anyhow!(
+                "failed to load tree-sitter grammar for {}: {e}",
+                self.spec.language
+            )
+        })?;
+        let tree = parser
+            .parse(input.source, None)
+            .ok_or_else(|| anyhow!("tree-sitter failed to parse {}", input.rel_path))?;
+
+        out.set_language(self.spec.language);
+        let want_graph = requested.is_empty() || requested.contains(&AdapterCapability::Graph);
+        if want_graph {
+            let file_id = input.file_id.clone();
+            let mut ctx = TsExtractCtx {
+                source: input.bytes,
+                depth: 0,
+                depth_exceeded: false,
+                out,
+            };
+            (self.spec.visit)(&mut ctx, tree.root_node(), &file_id, None);
+            if ctx.depth_exceeded {
+                return Err(anyhow!(
+                    "AST depth limit ({}) exceeded in {}",
+                    crate::ast::MAX_AST_DEPTH,
+                    input.rel_path
+                ));
+            }
+            scan_unknown_edges(self.spec.complexity_lang, input.source, out);
+        }
+
+        if requested.contains(&AdapterCapability::Complexity) {
+            let metrics = collect_tree_complexity(self.spec.complexity_lang, &tree, input.bytes)
+                .map_err(anyhow::Error::from)?;
+            out.complexity = Some(metrics);
+        }
+        Ok(())
+    }
+}
+
+/// Declares a public unit extractor struct backed by [`TreeSitterStrategy`] and [`SpineAdapter`].
+#[macro_export]
+macro_rules! impl_ts_extractor {
+    ($struct_name:ident, $spec_fn:ident, $id:expr, $version:expr) => {
+        #[derive(Debug, Default, Clone, Copy)]
+        pub struct $struct_name;
+
+        impl $struct_name {
+            pub const ID: &'static str = $id;
+            pub const VERSION: &'static str = $version;
+
+            pub fn strategy() -> $crate::extractors::support::TreeSitterStrategy {
+                $crate::extractors::support::TreeSitterStrategy::new($spec_fn())
+            }
+        }
+
+        impl lattice_core::FileExtractor for $struct_name {
+            fn descriptor(&self) -> lattice_core::ServiceDescriptor {
+                $crate::spine::SpineAdapter::new(Self::strategy()).descriptor()
+            }
+
+            fn runtime(&self) -> lattice_core::AdapterRuntime {
+                lattice_core::AdapterRuntime::BuiltinAst
+            }
+
+            fn capabilities(&self) -> Vec<lattice_core::AdapterCapability> {
+                vec![
+                    lattice_core::AdapterCapability::Graph,
+                    lattice_core::AdapterCapability::Complexity,
+                ]
+            }
+
+            fn matches(&self, rel_path: &str) -> bool {
+                $crate::spine::SpineAdapter::new(Self::strategy()).matches(rel_path)
+            }
+
+            fn extract(
+                &self,
+                input: &lattice_core::FileInput<'_>,
+            ) -> anyhow::Result<lattice_core::FileExtraction> {
+                $crate::spine::SpineAdapter::new(Self::strategy()).extract(input)
+            }
+
+            fn analyze(
+                &self,
+                input: &lattice_core::FileInput<'_>,
+                requested: &[lattice_core::AdapterCapability],
+            ) -> anyhow::Result<lattice_core::FileAnalysis> {
+                $crate::spine::SpineAdapter::new(Self::strategy()).analyze(input, requested)
+            }
+        }
+    };
+}
+
 pub struct TsExtractCtx<'a> {
-    language: String,
-    rel_path: String,
     source: &'a [u8],
     depth: usize,
     depth_exceeded: bool,
-    pub nodes: Vec<Node>,
-    pub edges: Vec<Edge>,
-    pub pending_refs: Vec<PendingRef>,
+    out: &'a mut AnalysisBuilder,
 }
 
 impl<'a> TsExtractCtx<'a> {
@@ -27,14 +187,6 @@ impl<'a> TsExtractCtx<'a> {
         node.utf8_text(self.source).unwrap_or("").trim().to_string()
     }
 
-    pub fn line(node: TsNode<'_>) -> usize {
-        node.start_position().row + 1
-    }
-
-    pub fn end_line(node: TsNode<'_>) -> usize {
-        node.end_position().row + 1
-    }
-
     pub fn add_symbol(
         &mut self,
         owner_id: &str,
@@ -42,33 +194,24 @@ impl<'a> TsExtractCtx<'a> {
         name: String,
         kind: NodeKind,
         node: TsNode<'_>,
-        signature: Option<String>,
     ) -> String {
-        let line = Self::line(node);
-        let id = symbol_node_id(&self.rel_path, scope, &name, line);
-        self.nodes.push(Node {
-            id: id.clone(),
-            label: name,
-            kind,
-            language: self.language.clone(),
-            source_file: self.rel_path.clone(),
-            line,
-            end_line: Some(Self::end_line(node)),
-            community: None,
-            signature,
-            meta: BTreeMap::new(),
-        });
-        self.edges.push(Edge {
-            source: owner_id.to_string(),
-            target: id.clone(),
-            relation: EdgeKind::Contains,
-            confidence: Confidence::Extracted,
-            confidence_score: 1.0,
-            source_file: self.rel_path.clone(),
-            line,
-            meta: BTreeMap::new(),
-        });
-        id
+        self.out.add_symbol(
+            owner_id,
+            SymbolSpec {
+                scope,
+                name,
+                kind,
+                line: node.start_position().row + 1,
+                end_line: Some(node.end_position().row + 1),
+                signature: None,
+            },
+        )
+    }
+
+    pub fn attach_signature(&mut self, signature: Option<String>) {
+        if let Some(last) = self.out.nodes.last_mut() {
+            last.signature = signature;
+        }
     }
 
     pub fn add_ref(&mut self, from_id: &str, target: String, relation: EdgeKind, node: TsNode<'_>) {
@@ -78,13 +221,8 @@ impl<'a> TsExtractCtx<'a> {
         if clean.is_empty() || is_noise_callee(clean) {
             return;
         }
-        self.pending_refs.push(PendingRef {
-            from_id: from_id.to_string(),
-            target_name: clean.to_string(),
-            relation,
-            source_file: self.rel_path.clone(),
-            line: Self::line(node),
-        });
+        self.out
+            .add_ref(from_id, clean, relation, node.start_position().row + 1);
     }
 
     pub fn walk_children(
@@ -108,78 +246,6 @@ impl<'a> TsExtractCtx<'a> {
         }
         self.depth = self.depth.saturating_sub(1);
     }
-}
-
-pub fn run_ts_extractor(
-    ts_language: &Language,
-    language_name: &str,
-    extractor_id: &str,
-    extractor_version: &str,
-    input: &FileInput<'_>,
-    visit: fn(&mut TsExtractCtx<'_>, TsNode<'_>, &str, Option<&str>),
-) -> Result<FileExtraction> {
-    let source = std::str::from_utf8(input.bytes)
-        .with_context(|| format!("non-UTF-8 source file {}", input.rel_path))?;
-
-    let mut parser = Parser::new();
-    parser
-        .set_language(ts_language)
-        .map_err(|e| anyhow!("failed to load tree-sitter grammar for {language_name}: {e}"))?;
-
-    let tree = parser
-        .parse(source, None)
-        .ok_or_else(|| anyhow!("tree-sitter failed to parse {}", input.rel_path))?;
-
-    let norm = normalize_rel(input.rel_path);
-    let file_id = file_node_id(&norm);
-    let file_label = Path::new(&norm)
-        .file_name()
-        .and_then(|s| s.to_str())
-        .unwrap_or(&norm)
-        .to_string();
-
-    let mut ctx = TsExtractCtx {
-        language: language_name.to_string(),
-        rel_path: norm.clone(),
-        source: source.as_bytes(),
-        depth: 0,
-        depth_exceeded: false,
-        nodes: vec![Node {
-            id: file_id.clone(),
-            label: file_label,
-            kind: NodeKind::File,
-            language: language_name.to_string(),
-            source_file: norm.clone(),
-            line: 1,
-            end_line: Some(source.lines().count().max(1)),
-            community: None,
-            signature: None,
-            meta: BTreeMap::new(),
-        }],
-        edges: Vec::new(),
-        pending_refs: Vec::new(),
-    };
-
-    visit(&mut ctx, tree.root_node(), &file_id, None);
-
-    if ctx.depth_exceeded {
-        return Err(anyhow!(
-            "AST depth limit ({}) exceeded in {}",
-            crate::ast::MAX_AST_DEPTH,
-            input.rel_path
-        ));
-    }
-
-    Ok(FileExtraction {
-        source_file: norm,
-        language: language_name.to_string(),
-        content_hash: input.content_hash.to_string(),
-        extractor_id: extractor_id.to_string(),
-        extractor_version: extractor_version.to_string(),
-        nodes: ctx.nodes,
-        edges: ctx.edges,
-        pending_refs: ctx.pending_refs,
-    })
 }
 
 pub fn first_child_of_kind_text(node: TsNode<'_>, kind: &str, source: &[u8]) -> Option<String> {
@@ -215,7 +281,6 @@ pub fn last_ident(raw: &str) -> String {
     let trimmed = raw
         .trim()
         .trim_end_matches(|c: char| !c.is_alphanumeric() && c != '_');
-    // Strip generics `<...>`
     let no_gen = trimmed.split('<').next().unwrap_or(trimmed);
     no_gen
         .rsplit(|c: char| !c.is_alphanumeric() && c != '_')
@@ -290,11 +355,7 @@ pub(crate) fn clean_local_web_ref(raw: &str) -> Option<String> {
     }
     let no_frag = trimmed.split('#').next().unwrap_or(trimmed);
     let no_query = no_frag.split('?').next().unwrap_or(no_frag).trim();
-    if no_query.is_empty() {
-        None
-    } else {
-        Some(no_query.to_string())
-    }
+    (!no_query.is_empty()).then(|| no_query.to_string())
 }
 
 #[cfg(any(feature = "lang-html", feature = "lang-css"))]

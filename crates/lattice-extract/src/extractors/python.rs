@@ -1,55 +1,33 @@
-use anyhow::Result;
-use lattice_core::{
-    EdgeKind, FileExtraction, FileExtractor, FileInput, NodeKind, ServiceDescriptor, ServiceKind,
-};
+use lattice_core::{EdgeKind, NodeKind};
 use tree_sitter::Node as TsNode;
 
-use super::path_has_extension;
-use super::support::{last_ident, run_ts_extractor, TsExtractCtx};
+use super::support::{last_ident, LanguageSpec, TsExtractCtx};
 
-#[derive(Debug, Default, Clone, Copy)]
-pub struct PythonExtractor;
-
-impl PythonExtractor {
-    pub const ID: &'static str = "extractor.ast.python";
-    pub const VERSION: &'static str = "0.1.0";
-}
-
-impl FileExtractor for PythonExtractor {
-    fn descriptor(&self) -> ServiceDescriptor {
-        ServiceDescriptor {
-            id: Self::ID.to_string(),
-            kind: ServiceKind::Extractor,
-            version: Self::VERSION.to_string(),
-            contract_req: "^1.0".to_string(),
-            priority: 10,
-            capabilities: vec!["py".to_string()],
-        }
-    }
-
-    fn matches(&self, rel_path: &str) -> bool {
-        path_has_extension(rel_path, &["py"])
-    }
-
-    fn extract(&self, input: &FileInput<'_>) -> Result<FileExtraction> {
-        let lang = tree_sitter_python::LANGUAGE.into();
-        run_ts_extractor(
-            &lang,
-            "python",
-            Self::ID,
-            Self::VERSION,
-            input,
-            visit_python,
-        )
+fn python_spec() -> LanguageSpec {
+    LanguageSpec {
+        id: PythonExtractor::ID,
+        version: PythonExtractor::VERSION,
+        language: "python",
+        complexity_lang: "python",
+        extensions: &["py", "pyi"],
+        grammar: || tree_sitter_python::LANGUAGE.into(),
+        visit: visit_python,
     }
 }
+
+crate::impl_ts_extractor!(
+    PythonExtractor,
+    python_spec,
+    "extractor.ast.python",
+    "0.1.0"
+);
 
 fn visit_python(ctx: &mut TsExtractCtx<'_>, node: TsNode<'_>, owner_id: &str, scope: Option<&str>) {
     match node.kind() {
         "class_definition" => {
             if let Some(name_node) = node.child_by_field_name("name") {
                 let name = ctx.text(name_node);
-                let id = ctx.add_symbol(owner_id, scope, name.clone(), NodeKind::Class, node, None);
+                let id = ctx.add_symbol(owner_id, scope, name.clone(), NodeKind::Class, node);
                 if let Some(supers) = node.child_by_field_name("superclasses") {
                     let mut c = supers.walk();
                     for sup in supers.named_children(&mut c) {
@@ -69,7 +47,7 @@ fn visit_python(ctx: &mut TsExtractCtx<'_>, node: TsNode<'_>, owner_id: &str, sc
                 } else {
                     NodeKind::Function
                 };
-                let id = ctx.add_symbol(owner_id, scope, name, kind, node, None);
+                let id = ctx.add_symbol(owner_id, scope, name, kind, node);
                 ctx.walk_children(node, &id, scope, visit_python);
                 return;
             }

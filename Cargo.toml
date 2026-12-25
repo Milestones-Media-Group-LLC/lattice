@@ -24,6 +24,7 @@ anyhow = "1.0"
 clap = { version = "4.6", features = ["derive"] }
 hex = "0.4"
 ignore = "0.4"
+mmg-public-proto = { git = "https://github.com/Milestones-Media-Group-LLC/protos-public.git", rev = "7f471cceec2d05785f0a6528cd93c68ebf2aea2a" }
 petgraph = "0.8"
 rayon = "1.10"
 serde = { version = "1.0", features = ["derive"] }
