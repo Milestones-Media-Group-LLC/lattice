@@ -252,6 +252,31 @@ enum Commands {
         #[arg(long)]
         markdown: bool,
     },
+
+    /// Export blindspot dossiers and apply INFERRED-only semantic overlays (CLI-only)
+    Assist {
+        #[command(subcommand)]
+        action: AssistCommands,
+    },
+}
+
+#[derive(Subcommand)]
+enum AssistCommands {
+    /// Export deterministic blindspot dossier (AMBIGUOUS edges and unlabeled communities)
+    Dossier {
+        #[arg(short, long, default_value = ".lattice/graph.json")]
+        graph: PathBuf,
+        #[arg(long, default_value_t = 20)]
+        max_items: usize,
+        #[arg(long, default_value_t = 16384)]
+        max_bytes: usize,
+    },
+    /// Apply an INFERRED-only semantic overlay JSON file onto a built graph snapshot
+    Apply {
+        overlay: PathBuf,
+        #[arg(short, long, default_value = ".lattice/graph.json")]
+        graph: PathBuf,
+    },
 }
 
 fn main() -> ExitCode {
@@ -834,6 +859,32 @@ fn run() -> Result<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
+        Commands::Assist { action } => match action {
+            AssistCommands::Dossier {
+                graph,
+                max_items,
+                max_bytes,
+            } => {
+                let dossier = lattice_app::export_dossier_from_graph(&graph, max_items, max_bytes)?;
+                println!("{}", serde_json::to_string_pretty(&dossier)?);
+                Ok(ExitCode::SUCCESS)
+            }
+            AssistCommands::Apply { overlay, graph } => {
+                let report = lattice_app::apply_overlay_to_graph(&graph, &overlay)?;
+                if cli.json {
+                    println!("{}", serde_json::to_string_pretty(&report)?);
+                } else {
+                    println!(
+                        "Applied semantic overlay: accepted_edges={} rejected_edges={} accepted_briefs={} rejected_briefs={}",
+                        report.accepted_edges,
+                        report.rejected_edges,
+                        report.accepted_briefs,
+                        report.rejected_briefs
+                    );
+                }
+                Ok(ExitCode::SUCCESS)
+            }
+        },
     }
 }
 
