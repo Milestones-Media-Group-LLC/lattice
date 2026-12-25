@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "ratchet_policy": "monotonic_non_decreasing",
+  "floors": {
+    "l1_rosetta_languages": 15,
+    "l1_named_id_accuracy": 1.0,
+    "l1_extensionless_id_accuracy": 1.0,
+    "min_separating_ridges_per_pair": 2,
+    "self_diff_decl_precision": 0.95,
+    "self_diff_decl_recall": 0.88,
+    "self_diff_decl_f1": 0.90,
+    "self_diff_brb4_agreement": 0.98
+  },
+  "observed": {
+    "iteration_0_red": {
+      "l1_defects": 6,
+      "l2_defects": 13,
+      "metamorphic_string_immunity": false,
+      "self_diff_decl_precision": 0.668,
+      "self_diff_decl_recall": 0.907,
+      "self_diff_decl_f1": 0.769,
+      "self_diff_brb4_agreement": 0.938
+    },
+    "iteration_3_green": {
+      "l1_defects": 0,
+      "l2_defects": 0,
+      "l3_confusables_passed": 8,
+      "metamorphic_string_immunity": true,
+      "l1_named_id_accuracy": 1.0,
+      "l1_extensionless_id_accuracy": 1.0,
+      "self_diff_decl_precision": 0.974,
+      "self_diff_decl_recall": 0.903,
+      "self_diff_decl_f1": 0.937,
+      "self_diff_brb4_agreement": 1.0
+    }
+  }
+}

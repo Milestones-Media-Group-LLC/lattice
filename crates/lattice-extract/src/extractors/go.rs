@@ -1,41 +1,21 @@
-use anyhow::Result;
-use lattice_core::{
-    EdgeKind, FileExtraction, FileExtractor, FileInput, NodeKind, ServiceDescriptor, ServiceKind,
-};
+use lattice_core::{EdgeKind, NodeKind};
 use tree_sitter::Node as TsNode;
 
-use super::path_has_extension;
-use super::support::{last_ident, run_ts_extractor, TsExtractCtx};
+use super::support::{last_ident, LanguageSpec, TsExtractCtx};
 
-#[derive(Debug, Default, Clone, Copy)]
-pub struct GoExtractor;
-
-impl GoExtractor {
-    pub const ID: &'static str = "extractor.ast.go";
-    pub const VERSION: &'static str = "0.1.0";
-}
-
-impl FileExtractor for GoExtractor {
-    fn descriptor(&self) -> ServiceDescriptor {
-        ServiceDescriptor {
-            id: Self::ID.to_string(),
-            kind: ServiceKind::Extractor,
-            version: Self::VERSION.to_string(),
-            contract_req: "^1.0".to_string(),
-            priority: 10,
-            capabilities: vec!["go".to_string()],
-        }
-    }
-
-    fn matches(&self, rel_path: &str) -> bool {
-        path_has_extension(rel_path, &["go"])
-    }
-
-    fn extract(&self, input: &FileInput<'_>) -> Result<FileExtraction> {
-        let lang = tree_sitter_go::LANGUAGE.into();
-        run_ts_extractor(&lang, "go", Self::ID, Self::VERSION, input, visit_go)
+fn go_spec() -> LanguageSpec {
+    LanguageSpec {
+        id: GoExtractor::ID,
+        version: GoExtractor::VERSION,
+        language: "go",
+        complexity_lang: "go",
+        extensions: &["go"],
+        grammar: || tree_sitter_go::LANGUAGE.into(),
+        visit: visit_go,
     }
 }
+
+crate::impl_ts_extractor!(GoExtractor, go_spec, "extractor.ast.go", "0.1.0");
 
 fn visit_go(ctx: &mut TsExtractCtx<'_>, node: TsNode<'_>, owner_id: &str, scope: Option<&str>) {
     match node.kind() {
@@ -46,7 +26,7 @@ fn visit_go(ctx: &mut TsExtractCtx<'_>, node: TsNode<'_>, owner_id: &str, scope:
                     Some("interface_type") => NodeKind::Interface,
                     _ => NodeKind::Struct,
                 };
-                let id = ctx.add_symbol(owner_id, scope, name.clone(), kind, node, None);
+                let id = ctx.add_symbol(owner_id, scope, name.clone(), kind, node);
                 ctx.walk_children(node, &id, Some(&name), visit_go);
                 return;
             }
@@ -54,7 +34,7 @@ fn visit_go(ctx: &mut TsExtractCtx<'_>, node: TsNode<'_>, owner_id: &str, scope:
         "function_declaration" => {
             if let Some(name_node) = node.child_by_field_name("name") {
                 let name = ctx.text(name_node);
-                let id = ctx.add_symbol(owner_id, scope, name, NodeKind::Function, node, None);
+                let id = ctx.add_symbol(owner_id, scope, name, NodeKind::Function, node);
                 ctx.walk_children(node, &id, scope, visit_go);
                 return;
             }
@@ -71,7 +51,6 @@ fn visit_go(ctx: &mut TsExtractCtx<'_>, node: TsNode<'_>, owner_id: &str, scope:
                     name,
                     NodeKind::Method,
                     node,
-                    None,
                 );
                 ctx.walk_children(node, &id, recv.as_deref().or(scope), visit_go);
                 return;

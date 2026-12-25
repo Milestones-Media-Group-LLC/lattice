@@ -1,0 +1,13 @@
+package com.example.billing;
+
+import java.util.List;
+
+public class PricingSwitch {
+    public int tierRate(String code, boolean vip) {
+        switch (code) {
+            case "GOLD": return vip ? 20 : 15;
+            case "SILVER": return vip ? 10 : 5;
+            default: return 0;
+        }
+    }
+}

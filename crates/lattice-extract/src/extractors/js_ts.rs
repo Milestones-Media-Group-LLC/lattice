@@ -1,134 +1,54 @@
-use anyhow::Result;
-use lattice_core::{
-    EdgeKind, FileExtraction, FileExtractor, FileInput, NodeKind, ServiceDescriptor, ServiceKind,
-};
+use lattice_core::{EdgeKind, NodeKind};
 use tree_sitter::Node as TsNode;
 
-use super::path_has_extension;
-use super::support::{last_ident, run_ts_extractor, TsExtractCtx};
+use super::support::{last_ident, LanguageSpec, TsExtractCtx};
 
-#[derive(Debug, Default, Clone, Copy)]
-pub struct TypeScriptExtractor;
-
-impl TypeScriptExtractor {
-    pub const ID: &'static str = "extractor.ast.ts";
-    pub const VERSION: &'static str = "0.1.0";
-}
-
-impl FileExtractor for TypeScriptExtractor {
-    fn descriptor(&self) -> ServiceDescriptor {
-        ServiceDescriptor {
-            id: Self::ID.to_string(),
-            kind: ServiceKind::Extractor,
-            version: Self::VERSION.to_string(),
-            contract_req: "^1.0".to_string(),
-            priority: 10,
-            capabilities: vec!["ts".to_string()],
-        }
-    }
-
-    fn matches(&self, rel_path: &str) -> bool {
-        path_has_extension(rel_path, &["ts"])
-    }
-
-    fn extract(&self, input: &FileInput<'_>) -> Result<FileExtraction> {
-        let lang = tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into();
-        run_ts_extractor(
-            &lang,
-            "typescript",
-            Self::ID,
-            Self::VERSION,
-            input,
-            visit_js_ts,
-        )
+fn ts_spec() -> LanguageSpec {
+    LanguageSpec {
+        id: TypeScriptExtractor::ID,
+        version: TypeScriptExtractor::VERSION,
+        language: "typescript",
+        complexity_lang: "typescript",
+        extensions: &["ts", "mts", "cts"],
+        grammar: || tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into(),
+        visit: visit_js_ts,
     }
 }
 
-#[derive(Debug, Default, Clone, Copy)]
-pub struct TsxExtractor;
-
-impl TsxExtractor {
-    pub const ID: &'static str = "extractor.ast.tsx";
-    pub const VERSION: &'static str = "0.1.0";
-}
-
-impl FileExtractor for TsxExtractor {
-    fn descriptor(&self) -> ServiceDescriptor {
-        ServiceDescriptor {
-            id: Self::ID.to_string(),
-            kind: ServiceKind::Extractor,
-            version: Self::VERSION.to_string(),
-            contract_req: "^1.0".to_string(),
-            priority: 10,
-            capabilities: vec!["tsx".to_string()],
-        }
-    }
-
-    fn matches(&self, rel_path: &str) -> bool {
-        path_has_extension(rel_path, &["tsx"])
-    }
-
-    fn extract(&self, input: &FileInput<'_>) -> Result<FileExtraction> {
-        let lang = tree_sitter_typescript::LANGUAGE_TSX.into();
-        run_ts_extractor(
-            &lang,
-            "typescript",
-            Self::ID,
-            Self::VERSION,
-            input,
-            visit_js_ts,
-        )
+fn tsx_spec() -> LanguageSpec {
+    LanguageSpec {
+        id: TsxExtractor::ID,
+        version: TsxExtractor::VERSION,
+        language: "typescript",
+        complexity_lang: "tsx",
+        extensions: &["tsx"],
+        grammar: || tree_sitter_typescript::LANGUAGE_TSX.into(),
+        visit: visit_js_ts,
     }
 }
 
-#[derive(Debug, Default, Clone, Copy)]
-pub struct JavaScriptExtractor;
-
-impl JavaScriptExtractor {
-    pub const ID: &'static str = "extractor.ast.js";
-    pub const VERSION: &'static str = "0.1.0";
-}
-
-impl FileExtractor for JavaScriptExtractor {
-    fn descriptor(&self) -> ServiceDescriptor {
-        ServiceDescriptor {
-            id: Self::ID.to_string(),
-            kind: ServiceKind::Extractor,
-            version: Self::VERSION.to_string(),
-            contract_req: "^1.0".to_string(),
-            priority: 10,
-            capabilities: vec![
-                "js".to_string(),
-                "jsx".to_string(),
-                "mjs".to_string(),
-                "cjs".to_string(),
-            ],
-        }
-    }
-
-    fn matches(&self, rel_path: &str) -> bool {
-        path_has_extension(rel_path, &["js", "jsx", "mjs", "cjs"])
-    }
-
-    fn extract(&self, input: &FileInput<'_>) -> Result<FileExtraction> {
-        let lang = tree_sitter_javascript::LANGUAGE.into();
-        run_ts_extractor(
-            &lang,
-            "javascript",
-            Self::ID,
-            Self::VERSION,
-            input,
-            visit_js_ts,
-        )
+fn js_spec() -> LanguageSpec {
+    LanguageSpec {
+        id: JavaScriptExtractor::ID,
+        version: JavaScriptExtractor::VERSION,
+        language: "javascript",
+        complexity_lang: "javascript",
+        extensions: &["js", "jsx", "mjs", "cjs"],
+        grammar: || tree_sitter_javascript::LANGUAGE.into(),
+        visit: visit_js_ts,
     }
 }
+
+crate::impl_ts_extractor!(TypeScriptExtractor, ts_spec, "extractor.ast.ts", "0.1.0");
+crate::impl_ts_extractor!(TsxExtractor, tsx_spec, "extractor.ast.tsx", "0.1.0");
+crate::impl_ts_extractor!(JavaScriptExtractor, js_spec, "extractor.ast.js", "0.1.0");
 
 fn visit_js_ts(ctx: &mut TsExtractCtx<'_>, node: TsNode<'_>, owner_id: &str, scope: Option<&str>) {
     match node.kind() {
         "class_declaration" | "abstract_class_declaration" => {
             if let Some(name_node) = node.child_by_field_name("name") {
                 let name = ctx.text(name_node);
-                let id = ctx.add_symbol(owner_id, scope, name.clone(), NodeKind::Class, node, None);
+                let id = ctx.add_symbol(owner_id, scope, name.clone(), NodeKind::Class, node);
                 ctx.walk_children(node, &id, Some(&name), visit_js_ts);
                 return;
             }
@@ -136,14 +56,7 @@ fn visit_js_ts(ctx: &mut TsExtractCtx<'_>, node: TsNode<'_>, owner_id: &str, sco
         "interface_declaration" => {
             if let Some(name_node) = node.child_by_field_name("name") {
                 let name = ctx.text(name_node);
-                let id = ctx.add_symbol(
-                    owner_id,
-                    scope,
-                    name.clone(),
-                    NodeKind::Interface,
-                    node,
-                    None,
-                );
+                let id = ctx.add_symbol(owner_id, scope, name.clone(), NodeKind::Interface, node);
                 ctx.walk_children(node, &id, Some(&name), visit_js_ts);
                 return;
             }
@@ -151,7 +64,7 @@ fn visit_js_ts(ctx: &mut TsExtractCtx<'_>, node: TsNode<'_>, owner_id: &str, sco
         "function_declaration" => {
             if let Some(name_node) = node.child_by_field_name("name") {
                 let name = ctx.text(name_node);
-                let id = ctx.add_symbol(owner_id, scope, name, NodeKind::Function, node, None);
+                let id = ctx.add_symbol(owner_id, scope, name, NodeKind::Function, node);
                 ctx.walk_children(node, &id, scope, visit_js_ts);
                 return;
             }
@@ -159,7 +72,7 @@ fn visit_js_ts(ctx: &mut TsExtractCtx<'_>, node: TsNode<'_>, owner_id: &str, sco
         "method_definition" => {
             if let Some(name_node) = node.child_by_field_name("name") {
                 let name = ctx.text(name_node);
-                let id = ctx.add_symbol(owner_id, scope, name, NodeKind::Method, node, None);
+                let id = ctx.add_symbol(owner_id, scope, name, NodeKind::Method, node);
                 ctx.walk_children(node, &id, scope, visit_js_ts);
                 return;
             }

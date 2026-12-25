@@ -1,5 +1,10 @@
 #[cfg(feature = "ast-core")]
+pub mod complexity;
+#[cfg(feature = "ast-core")]
+mod complexity_helpers;
+#[cfg(feature = "ast-core")]
 pub mod support;
+pub mod unknown_edges;
 
 #[cfg(feature = "lang-css")]
 pub mod css;
@@ -32,6 +37,14 @@ pub mod manifest;
 #[cfg(feature = "corpus-scip")]
 pub mod scip;
 
+#[cfg(feature = "fallback-generic")]
+pub mod generic;
+#[cfg(feature = "fallback-generic")]
+mod generic_decls;
+#[cfg(feature = "fallback-generic")]
+mod generic_lexer;
+#[cfg(feature = "fallback-generic")]
+mod generic_scanner;
 #[cfg(feature = "plugin-subprocess")]
 pub mod subprocess;
 

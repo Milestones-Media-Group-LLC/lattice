@@ -1,0 +1,2343 @@
+{
+  "schema_version": 1,
+  "fingerprints": [
+    {
+      "schema_version": 1,
+      "language": "rust",
+      "extensions": [
+        "rs"
+      ],
+      "ridges": [
+        {
+          "kind": "lexical-keywords",
+          "precision_weight": 1.5,
+          "features": [
+            {
+              "key": "pub",
+              "weight": 0.7
+            },
+            {
+              "key": "fn",
+              "weight": 0.9
+            },
+            {
+              "key": "impl",
+              "weight": 0.9
+            },
+            {
+              "key": "trait",
+              "weight": 0.8
+            },
+            {
+              "key": "match",
+              "weight": 0.7
+            },
+            {
+              "key": "let",
+              "weight": 0.5
+            },
+            {
+              "key": "mut",
+              "weight": 0.8
+            },
+            {
+              "key": "struct",
+              "weight": 0.5
+            }
+          ]
+        },
+        {
+          "kind": "operator-bigrams",
+          "precision_weight": 1.2,
+          "features": [
+            {
+              "key": "->",
+              "weight": 0.8
+            },
+            {
+              "key": "::",
+              "weight": 0.9
+            },
+            {
+              "key": "=>",
+              "weight": 0.5
+            },
+            {
+              "key": "#[",
+              "weight": 0.8
+            },
+            {
+              "key": "&",
+              "weight": 0.5
+            }
+          ]
+        },
+        {
+          "kind": "structural-geometry",
+          "precision_weight": 1.0,
+          "features": [
+            {
+              "key": "semi_high",
+              "weight": 0.9
+            },
+            {
+              "key": "braces",
+              "weight": 0.9
+            },
+            {
+              "key": "c_comment",
+              "weight": 0.8
+            },
+            {
+              "key": "colon_type",
+              "weight": 0.8
+            }
+          ]
+        },
+        {
+          "kind": "declaration-syntax",
+          "precision_weight": 1.3,
+          "features": [
+            {
+              "key": "decl_fn",
+              "weight": 0.9
+            },
+            {
+              "key": "ret_arrow",
+              "weight": 0.9
+            },
+            {
+              "key": "param_colon",
+              "weight": 0.8
+            },
+            {
+              "key": "vis_pub",
+              "weight": 0.9
+            }
+          ]
+        },
+        {
+          "kind": "import-error-idioms",
+          "precision_weight": 1.1,
+          "features": [
+            {
+              "key": "imp_use",
+              "weight": 0.9
+            },
+            {
+              "key": "err_result",
+              "weight": 0.8
+            },
+            {
+              "key": "macro_bang",
+              "weight": 0.8
+            }
+          ]
+        }
+      ],
+      "profile": {
+        "comment_style": "c-style",
+        "string_style": "double-with-char-single",
+        "block_style": "braces",
+        "param_style": "name-colon-type",
+        "fn_keywords": [
+          "fn"
+        ],
+        "type_keywords": [
+          "struct",
+          "enum",
+          "trait"
+        ],
+        "import_prefixes": [
+          "use "
+        ]
+      }
+    },
+    {
+      "schema_version": 1,
+      "language": "go",
+      "extensions": [
+        "go"
+      ],
+      "ridges": [
+        {
+          "kind": "lexical-keywords",
+          "precision_weight": 1.5,
+          "features": [
+            {
+              "key": "func",
+              "weight": 0.9
+            },
+            {
+              "key": "package",
+              "weight": 0.9
+            },
+            {
+              "key": "defer",
+              "weight": 0.9
+            },
+            {
+              "key": "chan",
+              "weight": 0.8
+            },
+            {
+              "key": "range",
+              "weight": 0.8
+            },
+            {
+              "key": "struct",
+              "weight": 0.5
+            },
+            {
+              "key": "interface",
+              "weight": 0.6
+            },
+            {
+              "key": "nil",
+              "weight": 0.6
+            }
+          ]
+        },
+        {
+          "kind": "operator-bigrams",
+          "precision_weight": 1.2,
+          "features": [
+            {
+              "key": ":=",
+              "weight": 0.95
+            },
+            {
+              "key": "<-",
+              "weight": 0.8
+            },
+            {
+              "key": "!=",
+              "weight": 0.4
+            }
+          ]
+        },
+        {
+          "kind": "structural-geometry",
+          "precision_weight": 1.0,
+          "features": [
+            {
+              "key": "semi_low",
+              "weight": 0.9
+            },
+            {
+              "key": "braces",
+              "weight": 0.9
+            },
+            {
+              "key": "c_comment",
+              "weight": 0.8
+            }
+          ]
+        },
+        {
+          "kind": "declaration-syntax",
+          "precision_weight": 1.3,
+          "features": [
+            {
+              "key": "decl_func",
+              "weight": 0.9
+            },
+            {
+              "key": "type_struct",
+              "weight": 0.9
+            },
+            {
+              "key": "param_name_type",
+              "weight": 0.9
+            }
+          ]
+        },
+        {
+          "kind": "import-error-idioms",
+          "precision_weight": 1.1,
+          "features": [
+            {
+              "key": "imp_import",
+              "weight": 0.8
+            },
+            {
+              "key": "err_go_nil",
+              "weight": 0.95
+            }
+          ]
+        }
+      ],
+      "profile": {
+        "comment_style": "c-style",
+        "string_style": "backtick-raw",
+        "block_style": "braces",
+        "param_style": "name-type",
+        "fn_keywords": [
+          "func"
+        ],
+        "type_keywords": [
+          "struct",
+          "interface"
+        ],
+        "import_prefixes": [
+          "import "
+        ]
+      }
+    },
+    {
+      "schema_version": 1,
+      "language": "python",
+      "extensions": [
+        "py",
+        "pyi"
+      ],
+      "shebang_interpreters": [
+        "python",
+        "python3"
+      ],
+      "ridges": [
+        {
+          "kind": "lexical-keywords",
+          "precision_weight": 1.5,
+          "features": [
+            {
+              "key": "def",
+              "weight": 0.8
+            },
+            {
+              "key": "elif",
+              "weight": 0.95
+            },
+            {
+              "key": "none",
+              "weight": 0.7
+            },
+            {
+              "key": "self",
+              "weight": 0.6
+            },
+            {
+              "key": "pass",
+              "weight": 0.8
+            },
+            {
+              "key": "lambda",
+              "weight": 0.7
+            },
+            {
+              "key": "from",
+              "weight": 0.7
+            },
+            {
+              "key": "dataclass",
+              "weight": 0.8
+            }
+          ]
+        },
+        {
+          "kind": "operator-bigrams",
+          "precision_weight": 1.1,
+          "features": [
+            {
+              "key": "->",
+              "weight": 0.7
+            },
+            {
+              "key": "//",
+              "weight": 0.7
+            },
+            {
+              "key": "**",
+              "weight": 0.6
+            }
+          ]
+        },
+        {
+          "kind": "structural-geometry",
+          "precision_weight": 1.2,
+          "features": [
+            {
+              "key": "semi_low",
+              "weight": 0.9
+            },
+            {
+              "key": "indent_colon",
+              "weight": 0.95
+            },
+            {
+              "key": "hash_comment",
+              "weight": 0.9
+            },
+            {
+              "key": "colon_type",
+              "weight": 0.6
+            }
+          ]
+        },
+        {
+          "kind": "declaration-syntax",
+          "precision_weight": 1.3,
+          "features": [
+            {
+              "key": "decl_def_colon",
+              "weight": 0.95
+            },
+            {
+              "key": "ret_arrow",
+              "weight": 0.7
+            },
+            {
+              "key": "param_colon",
+              "weight": 0.7
+            }
+          ]
+        },
+        {
+          "kind": "import-error-idioms",
+          "precision_weight": 1.2,
+          "features": [
+            {
+              "key": "imp_from_import",
+              "weight": 0.9
+            },
+            {
+              "key": "imp_import",
+              "weight": 0.6
+            },
+            {
+              "key": "err_except",
+              "weight": 0.95
+            }
+          ]
+        }
+      ],
+      "profile": {
+        "comment_style": "hash",
+        "string_style": "triple-quoted",
+        "block_style": "indent-colon",
+        "param_style": "name-colon-type",
+        "catch_keywords": [
+          "except"
+        ],
+        "fn_keywords": [
+          "def"
+        ],
+        "type_keywords": [
+          "class"
+        ],
+        "import_prefixes": [
+          "import ",
+          "from "
+        ]
+      }
+    },
+    {
+      "schema_version": 1,
+      "language": "typescript",
+      "extensions": [
+        "tsx",
+        "mts",
+        "cts"
+      ],
+      "ambiguous_extensions": [
+        "ts"
+      ],
+      "shebang_interpreters": [
+        "ts-node",
+        "deno",
+        "bun"
+      ],
+      "ridges": [
+        {
+          "kind": "lexical-keywords",
+          "precision_weight": 1.5,
+          "features": [
+            {
+              "key": "export",
+              "weight": 0.9
+            },
+            {
+              "key": "interface",
+              "weight": 0.85
+            },
+            {
+              "key": "function",
+              "weight": 0.8
+            },
+            {
+              "key": "const",
+              "weight": 0.6
+            },
+            {
+              "key": "readonly",
+              "weight": 0.8
+            },
+            {
+              "key": "number",
+              "weight": 0.7
+            },
+            {
+              "key": "boolean",
+              "weight": 0.7
+            },
+            {
+              "key": "async",
+              "weight": 0.5
+            }
+          ]
+        },
+        {
+          "kind": "operator-bigrams",
+          "precision_weight": 1.2,
+          "features": [
+            {
+              "key": "=>",
+              "weight": 0.8
+            },
+            {
+              "key": "===",
+              "weight": 0.9
+            },
+            {
+              "key": "!==",
+              "weight": 0.9
+            },
+            {
+              "key": "?.",
+              "weight": 0.6
+            }
+          ]
+        },
+        {
+          "kind": "structural-geometry",
+          "precision_weight": 1.0,
+          "features": [
+            {
+              "key": "semi_high",
+              "weight": 0.7
+            },
+            {
+              "key": "braces",
+              "weight": 0.9
+            },
+            {
+              "key": "c_comment",
+              "weight": 0.8
+            },
+            {
+              "key": "colon_type",
+              "weight": 0.9
+            }
+          ]
+        },
+        {
+          "kind": "declaration-syntax",
+          "precision_weight": 1.3,
+          "features": [
+            {
+              "key": "decl_function",
+              "weight": 0.85
+            },
+            {
+              "key": "vis_export",
+              "weight": 0.9
+            },
+            {
+              "key": "param_colon",
+              "weight": 0.9
+            },
+            {
+              "key": "ret_colon",
+              "weight": 0.8
+            }
+          ]
+        },
+        {
+          "kind": "import-error-idioms",
+          "precision_weight": 1.0,
+          "features": [
+            {
+              "key": "imp_import",
+              "weight": 0.7
+            },
+            {
+              "key": "err_catch",
+              "weight": 0.8
+            }
+          ]
+        }
+      ],
+      "profile": {
+        "comment_style": "c-style",
+        "string_style": "backtick-raw",
+        "block_style": "braces",
+        "param_style": "name-colon-type",
+        "catch_keywords": [
+          "catch"
+        ],
+        "fn_keywords": [
+          "function"
+        ],
+        "type_keywords": [
+          "class",
+          "interface",
+          "enum"
+        ],
+        "import_prefixes": [
+          "import "
+        ]
+      }
+    },
+    {
+      "schema_version": 1,
+      "language": "dart",
+      "extensions": [
+        "dart"
+      ],
+      "shebang_interpreters": [
+        "dart"
+      ],
+      "ridges": [
+        {
+          "kind": "lexical-keywords",
+          "precision_weight": 1.5,
+          "features": [
+            {
+              "key": "final",
+              "weight": 0.7
+            },
+            {
+              "key": "widget",
+              "weight": 0.9
+            },
+            {
+              "key": "required",
+              "weight": 0.85
+            },
+            {
+              "key": "late",
+              "weight": 0.8
+            },
+            {
+              "key": "bool",
+              "weight": 0.7
+            },
+            {
+              "key": "override",
+              "weight": 0.6
+            },
+            {
+              "key": "const",
+              "weight": 0.6
+            },
+            {
+              "key": "sealed",
+              "weight": 0.6
+            }
+          ]
+        },
+        {
+          "kind": "operator-bigrams",
+          "precision_weight": 1.3,
+          "features": [
+            {
+              "key": "~/",
+              "weight": 0.98
+            },
+            {
+              "key": "=>",
+              "weight": 0.6
+            },
+            {
+              "key": "??",
+              "weight": 0.7
+            },
+            {
+              "key": "@override",
+              "weight": 0.7
+            }
+          ]
+        },
+        {
+          "kind": "structural-geometry",
+          "precision_weight": 1.0,
+          "features": [
+            {
+              "key": "semi_high",
+              "weight": 0.9
+            },
+            {
+              "key": "braces",
+              "weight": 0.9
+            },
+            {
+              "key": "c_comment",
+              "weight": 0.8
+            }
+          ]
+        },
+        {
+          "kind": "declaration-syntax",
+          "precision_weight": 1.2,
+          "features": [
+            {
+              "key": "param_type_name",
+              "weight": 0.85
+            },
+            {
+              "key": "decl_c_method",
+              "weight": 0.7
+            }
+          ]
+        },
+        {
+          "kind": "import-error-idioms",
+          "precision_weight": 1.2,
+          "features": [
+            {
+              "key": "imp_dart_pkg",
+              "weight": 0.98
+            },
+            {
+              "key": "err_catch",
+              "weight": 0.8
+            }
+          ]
+        }
+      ],
+      "profile": {
+        "comment_style": "c-style",
+        "string_style": "double-and-single",
+        "block_style": "braces",
+        "param_style": "type-name",
+        "catch_keywords": [
+          "catch"
+        ],
+        "type_keywords": [
+          "class",
+          "enum",
+          "mixin"
+        ],
+        "import_prefixes": [
+          "import "
+        ]
+      }
+    },
+    {
+      "schema_version": 1,
+      "language": "css",
+      "extensions": [
+        "css"
+      ],
+      "ridges": [
+        {
+          "kind": "lexical-keywords",
+          "precision_weight": 1.4,
+          "features": [
+            {
+              "key": "display",
+              "weight": 0.8
+            },
+            {
+              "key": "margin",
+              "weight": 0.8
+            },
+            {
+              "key": "padding",
+              "weight": 0.8
+            },
+            {
+              "key": "color",
+              "weight": 0.7
+            },
+            {
+              "key": "background",
+              "weight": 0.8
+            },
+            {
+              "key": "flex",
+              "weight": 0.8
+            },
+            {
+              "key": "grid",
+              "weight": 0.7
+            },
+            {
+              "key": "@media",
+              "weight": 0.9
+            }
+          ]
+        },
+        {
+          "kind": "operator-bigrams",
+          "precision_weight": 1.1,
+          "features": [
+            {
+              "key": "--",
+              "weight": 0.6
+            },
+            {
+              "key": "px",
+              "weight": 0.9
+            },
+            {
+              "key": "rem",
+              "weight": 0.9
+            }
+          ]
+        },
+        {
+          "kind": "structural-geometry",
+          "precision_weight": 1.3,
+          "features": [
+            {
+              "key": "semi_high",
+              "weight": 0.9
+            },
+            {
+              "key": "braces",
+              "weight": 0.9
+            },
+            {
+              "key": "css_props",
+              "weight": 0.98
+            }
+          ]
+        },
+        {
+          "kind": "declaration-syntax",
+          "precision_weight": 1.2,
+          "features": [
+            {
+              "key": "no_fn_decls",
+              "weight": 0.95
+            }
+          ]
+        },
+        {
+          "kind": "import-error-idioms",
+          "precision_weight": 0.8,
+          "features": [
+            {
+              "key": "no_err_idioms",
+              "weight": 0.8
+            }
+          ]
+        }
+      ],
+      "profile": {
+        "comment_style": "c-style",
+        "string_style": "double-and-single",
+        "block_style": "braces",
+        "param_style": "untyped",
+        "import_prefixes": [
+          "@import "
+        ]
+      }
+    },
+    {
+      "schema_version": 1,
+      "language": "xml",
+      "extensions": [
+        "xml",
+        "html",
+        "htm",
+        "svg"
+      ],
+      "ambiguous_extensions": [
+        "ts"
+      ],
+      "ridges": [
+        {
+          "kind": "lexical-keywords",
+          "precision_weight": 1.5,
+          "features": [
+            {
+              "key": "<!doctype",
+              "weight": 0.95
+            },
+            {
+              "key": "<?xml",
+              "weight": 0.98
+            },
+            {
+              "key": "<html",
+              "weight": 0.9
+            },
+            {
+              "key": "<svg",
+              "weight": 0.9
+            },
+            {
+              "key": "<context>",
+              "weight": 0.8
+            },
+            {
+              "key": "<message>",
+              "weight": 0.8
+            }
+          ]
+        },
+        {
+          "kind": "operator-bigrams",
+          "precision_weight": 1.3,
+          "features": [
+            {
+              "key": "</",
+              "weight": 0.95
+            },
+            {
+              "key": "/>",
+              "weight": 0.9
+            },
+            {
+              "key": "<?",
+              "weight": 0.85
+            },
+            {
+              "key": "<!",
+              "weight": 0.8
+            }
+          ]
+        },
+        {
+          "kind": "structural-geometry",
+          "precision_weight": 1.3,
+          "features": [
+            {
+              "key": "xml_tags",
+              "weight": 0.98
+            },
+            {
+              "key": "semi_low",
+              "weight": 0.7
+            }
+          ]
+        },
+        {
+          "kind": "declaration-syntax",
+          "precision_weight": 1.0,
+          "features": [
+            {
+              "key": "no_fn_decls",
+              "weight": 0.9
+            }
+          ]
+        },
+        {
+          "kind": "import-error-idioms",
+          "precision_weight": 0.6,
+          "features": [
+            {
+              "key": "no_err_idioms",
+              "weight": 0.7
+            }
+          ]
+        }
+      ],
+      "profile": {
+        "comment_style": "xml",
+        "string_style": "double-and-single",
+        "block_style": "braces",
+        "param_style": "untyped"
+      }
+    },
+    {
+      "schema_version": 1,
+      "language": "java",
+      "extensions": [
+        "java"
+      ],
+      "ridges": [
+        {
+          "kind": "lexical-keywords",
+          "precision_weight": 1.5,
+          "features": [
+            {
+              "key": "public",
+              "weight": 0.8
+            },
+            {
+              "key": "class",
+              "weight": 0.7
+            },
+            {
+              "key": "boolean",
+              "weight": 0.9
+            },
+            {
+              "key": "extends",
+              "weight": 0.7
+            },
+            {
+              "key": "implements",
+              "weight": 0.85
+            },
+            {
+              "key": "package",
+              "weight": 0.7
+            },
+            {
+              "key": "final",
+              "weight": 0.6
+            },
+            {
+              "key": "record",
+              "weight": 0.7
+            },
+            {
+              "key": "throws",
+              "weight": 0.9
+            }
+          ]
+        },
+        {
+          "kind": "operator-bigrams",
+          "precision_weight": 1.0,
+          "features": [
+            {
+              "key": "@override",
+              "weight": 0.8
+            },
+            {
+              "key": "!=",
+              "weight": 0.4
+            },
+            {
+              "key": "&&",
+              "weight": 0.5
+            }
+          ]
+        },
+        {
+          "kind": "structural-geometry",
+          "precision_weight": 1.0,
+          "features": [
+            {
+              "key": "semi_high",
+              "weight": 0.95
+            },
+            {
+              "key": "braces",
+              "weight": 0.9
+            },
+            {
+              "key": "c_comment",
+              "weight": 0.8
+            }
+          ]
+        },
+        {
+          "kind": "declaration-syntax",
+          "precision_weight": 1.3,
+          "features": [
+            {
+              "key": "vis_public",
+              "weight": 0.9
+            },
+            {
+              "key": "param_type_name",
+              "weight": 0.9
+            },
+            {
+              "key": "decl_c_method",
+              "weight": 0.8
+            }
+          ]
+        },
+        {
+          "kind": "import-error-idioms",
+          "precision_weight": 1.2,
+          "features": [
+            {
+              "key": "imp_java",
+              "weight": 0.98
+            },
+            {
+              "key": "imp_import",
+              "weight": 0.7
+            },
+            {
+              "key": "err_catch",
+              "weight": 0.85
+            }
+          ]
+        }
+      ],
+      "profile": {
+        "comment_style": "c-style",
+        "string_style": "double-with-char-single",
+        "block_style": "braces",
+        "param_style": "type-name",
+        "catch_keywords": [
+          "catch"
+        ],
+        "type_keywords": [
+          "class",
+          "interface",
+          "enum",
+          "record"
+        ],
+        "import_prefixes": [
+          "import "
+        ]
+      }
+    },
+    {
+      "schema_version": 1,
+      "language": "kotlin",
+      "extensions": [
+        "kt",
+        "kts"
+      ],
+      "ridges": [
+        {
+          "kind": "lexical-keywords",
+          "precision_weight": 1.5,
+          "features": [
+            {
+              "key": "fun",
+              "weight": 0.95
+            },
+            {
+              "key": "val",
+              "weight": 0.9
+            },
+            {
+              "key": "data",
+              "weight": 0.8
+            },
+            {
+              "key": "object",
+              "weight": 0.7
+            },
+            {
+              "key": "when",
+              "weight": 0.85
+            },
+            {
+              "key": "companion",
+              "weight": 0.9
+            },
+            {
+              "key": "sealed",
+              "weight": 0.7
+            },
+            {
+              "key": "boolean",
+              "weight": 0.6
+            }
+          ]
+        },
+        {
+          "kind": "operator-bigrams",
+          "precision_weight": 1.1,
+          "features": [
+            {
+              "key": "?.",
+              "weight": 0.7
+            },
+            {
+              "key": "?:",
+              "weight": 0.85
+            },
+            {
+              "key": "->",
+              "weight": 0.6
+            },
+            {
+              "key": "::",
+              "weight": 0.5
+            }
+          ]
+        },
+        {
+          "kind": "structural-geometry",
+          "precision_weight": 1.1,
+          "features": [
+            {
+              "key": "semi_low",
+              "weight": 0.9
+            },
+            {
+              "key": "braces",
+              "weight": 0.9
+            },
+            {
+              "key": "c_comment",
+              "weight": 0.8
+            },
+            {
+              "key": "colon_type",
+              "weight": 0.9
+            }
+          ]
+        },
+        {
+          "kind": "declaration-syntax",
+          "precision_weight": 1.4,
+          "features": [
+            {
+              "key": "decl_fun",
+              "weight": 0.98
+            },
+            {
+              "key": "param_colon",
+              "weight": 0.9
+            },
+            {
+              "key": "ret_colon",
+              "weight": 0.85
+            }
+          ]
+        },
+        {
+          "kind": "import-error-idioms",
+          "precision_weight": 1.1,
+          "features": [
+            {
+              "key": "imp_import",
+              "weight": 0.7
+            },
+            {
+              "key": "err_catch",
+              "weight": 0.85
+            }
+          ]
+        }
+      ],
+      "profile": {
+        "comment_style": "c-style",
+        "string_style": "triple-quoted",
+        "block_style": "braces",
+        "param_style": "name-colon-type",
+        "catch_keywords": [
+          "catch"
+        ],
+        "fn_keywords": [
+          "fun"
+        ],
+        "type_keywords": [
+          "class",
+          "interface",
+          "object",
+          "enum"
+        ],
+        "import_prefixes": [
+          "import "
+        ]
+      }
+    },
+    {
+      "schema_version": 1,
+      "language": "csharp",
+      "extensions": [
+        "cs"
+      ],
+      "ridges": [
+        {
+          "kind": "lexical-keywords",
+          "precision_weight": 1.5,
+          "features": [
+            {
+              "key": "namespace",
+              "weight": 0.85
+            },
+            {
+              "key": "using",
+              "weight": 0.9
+            },
+            {
+              "key": "foreach",
+              "weight": 0.95
+            },
+            {
+              "key": "public",
+              "weight": 0.7
+            },
+            {
+              "key": "bool",
+              "weight": 0.7
+            },
+            {
+              "key": "readonly",
+              "weight": 0.7
+            },
+            {
+              "key": "record",
+              "weight": 0.7
+            },
+            {
+              "key": "var",
+              "weight": 0.6
+            }
+          ]
+        },
+        {
+          "kind": "operator-bigrams",
+          "precision_weight": 1.0,
+          "features": [
+            {
+              "key": "=>",
+              "weight": 0.7
+            },
+            {
+              "key": "?.",
+              "weight": 0.6
+            },
+            {
+              "key": "??",
+              "weight": 0.7
+            }
+          ]
+        },
+        {
+          "kind": "structural-geometry",
+          "precision_weight": 1.0,
+          "features": [
+            {
+              "key": "semi_high",
+              "weight": 0.95
+            },
+            {
+              "key": "braces",
+              "weight": 0.9
+            },
+            {
+              "key": "c_comment",
+              "weight": 0.8
+            }
+          ]
+        },
+        {
+          "kind": "declaration-syntax",
+          "precision_weight": 1.3,
+          "features": [
+            {
+              "key": "vis_public",
+              "weight": 0.85
+            },
+            {
+              "key": "param_type_name",
+              "weight": 0.9
+            },
+            {
+              "key": "decl_c_method",
+              "weight": 0.8
+            }
+          ]
+        },
+        {
+          "kind": "import-error-idioms",
+          "precision_weight": 1.3,
+          "features": [
+            {
+              "key": "imp_using",
+              "weight": 0.95
+            },
+            {
+              "key": "err_catch",
+              "weight": 0.85
+            }
+          ]
+        }
+      ],
+      "profile": {
+        "comment_style": "c-style",
+        "preprocessor_hash": true,
+        "string_style": "double-with-char-single",
+        "block_style": "braces",
+        "param_style": "type-name",
+        "catch_keywords": [
+          "catch"
+        ],
+        "type_keywords": [
+          "class",
+          "struct",
+          "interface",
+          "enum",
+          "record"
+        ],
+        "import_prefixes": [
+          "using "
+        ]
+      }
+    },
+    {
+      "schema_version": 1,
+      "language": "cpp",
+      "extensions": [
+        "cpp",
+        "cc",
+        "cxx",
+        "hpp",
+        "hh"
+      ],
+      "ambiguous_extensions": [
+        "h"
+      ],
+      "ridges": [
+        {
+          "kind": "lexical-keywords",
+          "precision_weight": 1.5,
+          "features": [
+            {
+              "key": "namespace",
+              "weight": 0.85
+            },
+            {
+              "key": "template",
+              "weight": 0.95
+            },
+            {
+              "key": "typename",
+              "weight": 0.95
+            },
+            {
+              "key": "constexpr",
+              "weight": 0.95
+            },
+            {
+              "key": "std",
+              "weight": 0.95
+            },
+            {
+              "key": "vector",
+              "weight": 0.8
+            },
+            {
+              "key": "explicit",
+              "weight": 0.85
+            },
+            {
+              "key": "const",
+              "weight": 0.5
+            }
+          ]
+        },
+        {
+          "kind": "operator-bigrams",
+          "precision_weight": 1.3,
+          "features": [
+            {
+              "key": "::",
+              "weight": 0.95
+            },
+            {
+              "key": "->",
+              "weight": 0.7
+            },
+            {
+              "key": "<<",
+              "weight": 0.7
+            },
+            {
+              "key": "#include",
+              "weight": 0.85
+            }
+          ]
+        },
+        {
+          "kind": "structural-geometry",
+          "precision_weight": 1.1,
+          "features": [
+            {
+              "key": "semi_high",
+              "weight": 0.95
+            },
+            {
+              "key": "braces",
+              "weight": 0.9
+            },
+            {
+              "key": "c_comment",
+              "weight": 0.8
+            },
+            {
+              "key": "preproc_hash",
+              "weight": 0.9
+            }
+          ]
+        },
+        {
+          "kind": "declaration-syntax",
+          "precision_weight": 1.2,
+          "features": [
+            {
+              "key": "param_type_name",
+              "weight": 0.9
+            },
+            {
+              "key": "decl_c_method",
+              "weight": 0.8
+            }
+          ]
+        },
+        {
+          "kind": "import-error-idioms",
+          "precision_weight": 1.3,
+          "features": [
+            {
+              "key": "imp_include",
+              "weight": 0.95
+            },
+            {
+              "key": "err_catch",
+              "weight": 0.8
+            }
+          ]
+        }
+      ],
+      "profile": {
+        "comment_style": "c-style",
+        "preprocessor_hash": true,
+        "string_style": "double-with-char-single",
+        "block_style": "braces",
+        "param_style": "type-name",
+        "catch_keywords": [
+          "catch"
+        ],
+        "type_keywords": [
+          "class",
+          "struct",
+          "enum",
+          "namespace"
+        ],
+        "import_prefixes": [
+          "#include "
+        ]
+      }
+    },
+    {
+      "schema_version": 1,
+      "language": "c",
+      "extensions": [
+        "c"
+      ],
+      "ambiguous_extensions": [
+        "h"
+      ],
+      "ridges": [
+        {
+          "kind": "lexical-keywords",
+          "precision_weight": 1.5,
+          "features": [
+            {
+              "key": "typedef",
+              "weight": 0.95
+            },
+            {
+              "key": "size_t",
+              "weight": 0.95
+            },
+            {
+              "key": "int64_t",
+              "weight": 0.9
+            },
+            {
+              "key": "int32_t",
+              "weight": 0.9
+            },
+            {
+              "key": "uint32_t",
+              "weight": 0.9
+            },
+            {
+              "key": "struct",
+              "weight": 0.7
+            },
+            {
+              "key": "sizeof",
+              "weight": 0.85
+            },
+            {
+              "key": "static",
+              "weight": 0.5
+            }
+          ]
+        },
+        {
+          "kind": "operator-bigrams",
+          "precision_weight": 1.1,
+          "features": [
+            {
+              "key": "#include",
+              "weight": 0.9
+            },
+            {
+              "key": "#ifndef",
+              "weight": 0.95
+            },
+            {
+              "key": "#define",
+              "weight": 0.9
+            },
+            {
+              "key": "->",
+              "weight": 0.7
+            }
+          ]
+        },
+        {
+          "kind": "structural-geometry",
+          "precision_weight": 1.2,
+          "features": [
+            {
+              "key": "semi_high",
+              "weight": 0.95
+            },
+            {
+              "key": "braces",
+              "weight": 0.9
+            },
+            {
+              "key": "c_comment",
+              "weight": 0.8
+            },
+            {
+              "key": "preproc_hash",
+              "weight": 0.95
+            }
+          ]
+        },
+        {
+          "kind": "declaration-syntax",
+          "precision_weight": 1.2,
+          "features": [
+            {
+              "key": "param_type_name",
+              "weight": 0.9
+            },
+            {
+              "key": "decl_c_method",
+              "weight": 0.8
+            }
+          ]
+        },
+        {
+          "kind": "import-error-idioms",
+          "precision_weight": 1.3,
+          "features": [
+            {
+              "key": "imp_include_c",
+              "weight": 0.95
+            },
+            {
+              "key": "imp_include",
+              "weight": 0.85
+            },
+            {
+              "key": "no_err_idioms",
+              "weight": 0.7
+            }
+          ]
+        }
+      ],
+      "profile": {
+        "comment_style": "c-style",
+        "preprocessor_hash": true,
+        "string_style": "double-with-char-single",
+        "block_style": "braces",
+        "param_style": "type-name",
+        "type_keywords": [
+          "struct",
+          "enum"
+        ],
+        "import_prefixes": [
+          "#include "
+        ]
+      }
+    },
+    {
+      "schema_version": 1,
+      "language": "swift",
+      "extensions": [
+        "swift"
+      ],
+      "shebang_interpreters": [
+        "swift"
+      ],
+      "ridges": [
+        {
+          "kind": "lexical-keywords",
+          "precision_weight": 1.5,
+          "features": [
+            {
+              "key": "func",
+              "weight": 0.85
+            },
+            {
+              "key": "guard",
+              "weight": 0.95
+            },
+            {
+              "key": "protocol",
+              "weight": 0.9
+            },
+            {
+              "key": "let",
+              "weight": 0.6
+            },
+            {
+              "key": "var",
+              "weight": 0.6
+            },
+            {
+              "key": "struct",
+              "weight": 0.6
+            },
+            {
+              "key": "foundation",
+              "weight": 0.9
+            },
+            {
+              "key": "in",
+              "weight": 0.4
+            }
+          ]
+        },
+        {
+          "kind": "operator-bigrams",
+          "precision_weight": 1.2,
+          "features": [
+            {
+              "key": "->",
+              "weight": 0.9
+            },
+            {
+              "key": "?.",
+              "weight": 0.6
+            },
+            {
+              "key": "??",
+              "weight": 0.7
+            }
+          ]
+        },
+        {
+          "kind": "structural-geometry",
+          "precision_weight": 1.1,
+          "features": [
+            {
+              "key": "semi_low",
+              "weight": 0.9
+            },
+            {
+              "key": "braces",
+              "weight": 0.9
+            },
+            {
+              "key": "c_comment",
+              "weight": 0.8
+            },
+            {
+              "key": "colon_type",
+              "weight": 0.9
+            }
+          ]
+        },
+        {
+          "kind": "declaration-syntax",
+          "precision_weight": 1.4,
+          "features": [
+            {
+              "key": "decl_func",
+              "weight": 0.85
+            },
+            {
+              "key": "ret_arrow",
+              "weight": 0.9
+            },
+            {
+              "key": "param_colon",
+              "weight": 0.9
+            }
+          ]
+        },
+        {
+          "kind": "import-error-idioms",
+          "precision_weight": 1.1,
+          "features": [
+            {
+              "key": "imp_import",
+              "weight": 0.7
+            },
+            {
+              "key": "err_do_catch",
+              "weight": 0.95
+            },
+            {
+              "key": "err_catch",
+              "weight": 0.7
+            }
+          ]
+        }
+      ],
+      "profile": {
+        "comment_style": "c-style",
+        "string_style": "triple-quoted",
+        "block_style": "braces",
+        "param_style": "name-colon-type",
+        "catch_keywords": [
+          "catch"
+        ],
+        "fn_keywords": [
+          "func"
+        ],
+        "type_keywords": [
+          "struct",
+          "class",
+          "enum",
+          "protocol"
+        ],
+        "import_prefixes": [
+          "import "
+        ]
+      }
+    },
+    {
+      "schema_version": 1,
+      "language": "ruby",
+      "extensions": [
+        "rb"
+      ],
+      "filenames": [
+        "Rakefile",
+        "Gemfile"
+      ],
+      "shebang_interpreters": [
+        "ruby"
+      ],
+      "ridges": [
+        {
+          "kind": "lexical-keywords",
+          "precision_weight": 1.5,
+          "features": [
+            {
+              "key": "def",
+              "weight": 0.75
+            },
+            {
+              "key": "end",
+              "weight": 0.95
+            },
+            {
+              "key": "elsif",
+              "weight": 0.95
+            },
+            {
+              "key": "attr_reader",
+              "weight": 0.95
+            },
+            {
+              "key": "attr_accessor",
+              "weight": 0.95
+            },
+            {
+              "key": "nil",
+              "weight": 0.6
+            },
+            {
+              "key": "puts",
+              "weight": 0.8
+            },
+            {
+              "key": "begin",
+              "weight": 0.8
+            }
+          ]
+        },
+        {
+          "kind": "operator-bigrams",
+          "precision_weight": 1.1,
+          "features": [
+            {
+              "key": "=>",
+              "weight": 0.8
+            },
+            {
+              "key": "#{",
+              "weight": 0.9
+            },
+            {
+              "key": "&&",
+              "weight": 0.6
+            }
+          ]
+        },
+        {
+          "kind": "structural-geometry",
+          "precision_weight": 1.3,
+          "features": [
+            {
+              "key": "semi_low",
+              "weight": 0.9
+            },
+            {
+              "key": "keyword_end",
+              "weight": 0.98
+            },
+            {
+              "key": "hash_comment",
+              "weight": 0.9
+            }
+          ]
+        },
+        {
+          "kind": "declaration-syntax",
+          "precision_weight": 1.3,
+          "features": [
+            {
+              "key": "decl_def_end",
+              "weight": 0.98
+            }
+          ]
+        },
+        {
+          "kind": "import-error-idioms",
+          "precision_weight": 1.3,
+          "features": [
+            {
+              "key": "imp_require",
+              "weight": 0.95
+            },
+            {
+              "key": "err_rescue",
+              "weight": 0.98
+            }
+          ]
+        }
+      ],
+      "profile": {
+        "comment_style": "hash",
+        "string_style": "double-and-single",
+        "block_style": "keyword-end",
+        "param_style": "untyped",
+        "catch_keywords": [
+          "rescue"
+        ],
+        "fn_keywords": [
+          "def"
+        ],
+        "type_keywords": [
+          "class",
+          "module"
+        ],
+        "import_prefixes": [
+          "require ",
+          "require_relative "
+        ]
+      }
+    },
+    {
+      "schema_version": 1,
+      "language": "zig",
+      "extensions": [
+        "zig"
+      ],
+      "ridges": [
+        {
+          "kind": "lexical-keywords",
+          "precision_weight": 1.5,
+          "features": [
+            {
+              "key": "pub",
+              "weight": 0.6
+            },
+            {
+              "key": "fn",
+              "weight": 0.8
+            },
+            {
+              "key": "const",
+              "weight": 0.6
+            },
+            {
+              "key": "var",
+              "weight": 0.6
+            },
+            {
+              "key": "comptime",
+              "weight": 0.98
+            },
+            {
+              "key": "defer",
+              "weight": 0.7
+            },
+            {
+              "key": "errdefer",
+              "weight": 0.98
+            },
+            {
+              "key": "@import",
+              "weight": 0.98
+            }
+          ]
+        },
+        {
+          "kind": "operator-bigrams",
+          "precision_weight": 1.3,
+          "features": [
+            {
+              "key": "@import",
+              "weight": 0.98
+            },
+            {
+              "key": "@div",
+              "weight": 0.9
+            },
+            {
+              "key": "[]const",
+              "weight": 0.95
+            },
+            {
+              "key": ".{",
+              "weight": 0.8
+            }
+          ]
+        },
+        {
+          "kind": "structural-geometry",
+          "precision_weight": 1.1,
+          "features": [
+            {
+              "key": "semi_high",
+              "weight": 0.9
+            },
+            {
+              "key": "braces",
+              "weight": 0.9
+            },
+            {
+              "key": "c_comment",
+              "weight": 0.8
+            },
+            {
+              "key": "colon_type",
+              "weight": 0.85
+            }
+          ]
+        },
+        {
+          "kind": "declaration-syntax",
+          "precision_weight": 1.3,
+          "features": [
+            {
+              "key": "decl_fn",
+              "weight": 0.85
+            },
+            {
+              "key": "param_colon",
+              "weight": 0.9
+            },
+            {
+              "key": "vis_pub",
+              "weight": 0.8
+            }
+          ]
+        },
+        {
+          "kind": "import-error-idioms",
+          "precision_weight": 1.2,
+          "features": [
+            {
+              "key": "imp_zig",
+              "weight": 0.98
+            }
+          ]
+        }
+      ],
+      "profile": {
+        "comment_style": "c-style",
+        "string_style": "double-with-char-single",
+        "block_style": "braces",
+        "param_style": "name-colon-type",
+        "catch_keywords": [
+          "catch"
+        ],
+        "fn_keywords": [
+          "fn"
+        ],
+        "type_keywords": [
+          "struct",
+          "enum"
+        ],
+        "import_prefixes": [
+          "@import("
+        ]
+      }
+    },
+    {
+      "schema_version": 1,
+      "language": "php",
+      "extensions": [
+        "php"
+      ],
+      "shebang_interpreters": [
+        "php"
+      ],
+      "ridges": [
+        {
+          "kind": "lexical-keywords",
+          "precision_weight": 1.5,
+          "features": [
+            {
+              "key": "<?php",
+              "weight": 0.99
+            },
+            {
+              "key": "function",
+              "weight": 0.7
+            },
+            {
+              "key": "namespace",
+              "weight": 0.7
+            },
+            {
+              "key": "foreach",
+              "weight": 0.8
+            },
+            {
+              "key": "array",
+              "weight": 0.7
+            },
+            {
+              "key": "public",
+              "weight": 0.6
+            },
+            {
+              "key": "declare",
+              "weight": 0.85
+            },
+            {
+              "key": "$this",
+              "weight": 0.95
+            }
+          ]
+        },
+        {
+          "kind": "operator-bigrams",
+          "precision_weight": 1.3,
+          "features": [
+            {
+              "key": "<?php",
+              "weight": 0.99
+            },
+            {
+              "key": "->",
+              "weight": 0.8
+            },
+            {
+              "key": "$this",
+              "weight": 0.95
+            },
+            {
+              "key": "===",
+              "weight": 0.7
+            }
+          ]
+        },
+        {
+          "kind": "structural-geometry",
+          "precision_weight": 1.1,
+          "features": [
+            {
+              "key": "semi_high",
+              "weight": 0.9
+            },
+            {
+              "key": "braces",
+              "weight": 0.9
+            },
+            {
+              "key": "php_sigil",
+              "weight": 0.98
+            }
+          ]
+        },
+        {
+          "kind": "declaration-syntax",
+          "precision_weight": 1.3,
+          "features": [
+            {
+              "key": "decl_function",
+              "weight": 0.8
+            },
+            {
+              "key": "vis_public",
+              "weight": 0.8
+            },
+            {
+              "key": "ret_colon",
+              "weight": 0.7
+            }
+          ]
+        },
+        {
+          "kind": "import-error-idioms",
+          "precision_weight": 1.1,
+          "features": [
+            {
+              "key": "imp_use",
+              "weight": 0.85
+            },
+            {
+              "key": "err_catch",
+              "weight": 0.85
+            }
+          ]
+        }
+      ],
+      "profile": {
+        "comment_style": "c-style",
+        "string_style": "double-and-single",
+        "block_style": "braces",
+        "param_style": "type-name",
+        "catch_keywords": [
+          "catch"
+        ],
+        "fn_keywords": [
+          "function"
+        ],
+        "type_keywords": [
+          "class",
+          "interface",
+          "trait",
+          "enum"
+        ],
+        "import_prefixes": [
+          "use ",
+          "require ",
+          "include "
+        ]
+      }
+    },
+    {
+      "schema_version": 1,
+      "language": "shell",
+      "extensions": [
+        "sh",
+        "bash",
+        "zsh"
+      ],
+      "shebang_interpreters": [
+        "sh",
+        "bash",
+        "zsh"
+      ],
+      "ridges": [
+        {
+          "kind": "lexical-keywords",
+          "precision_weight": 1.5,
+          "features": [
+            {
+              "key": "fi",
+              "weight": 0.95
+            },
+            {
+              "key": "then",
+              "weight": 0.9
+            },
+            {
+              "key": "elif",
+              "weight": 0.7
+            },
+            {
+              "key": "esac",
+              "weight": 0.98
+            },
+            {
+              "key": "done",
+              "weight": 0.9
+            },
+            {
+              "key": "echo",
+              "weight": 0.85
+            },
+            {
+              "key": "local",
+              "weight": 0.8
+            },
+            {
+              "key": "pipefail",
+              "weight": 0.95
+            }
+          ]
+        },
+        {
+          "kind": "operator-bigrams",
+          "precision_weight": 1.3,
+          "features": [
+            {
+              "key": "[[",
+              "weight": 0.95
+            },
+            {
+              "key": "]]",
+              "weight": 0.95
+            },
+            {
+              "key": "$((",
+              "weight": 0.95
+            },
+            {
+              "key": "$(",
+              "weight": 0.85
+            }
+          ]
+        },
+        {
+          "kind": "structural-geometry",
+          "precision_weight": 1.2,
+          "features": [
+            {
+              "key": "semi_low",
+              "weight": 0.9
+            },
+            {
+              "key": "shell_fi",
+              "weight": 0.98
+            },
+            {
+              "key": "hash_comment",
+              "weight": 0.9
+            }
+          ]
+        },
+        {
+          "kind": "declaration-syntax",
+          "precision_weight": 1.1,
+          "features": [
+            {
+              "key": "decl_function",
+              "weight": 0.7
+            }
+          ]
+        },
+        {
+          "kind": "import-error-idioms",
+          "precision_weight": 1.1,
+          "features": [
+            {
+              "key": "imp_source",
+              "weight": 0.95
+            }
+          ]
+        }
+      ],
+      "profile": {
+        "comment_style": "hash",
+        "string_style": "double-and-single",
+        "block_style": "shell-fi",
+        "param_style": "untyped",
+        "fn_keywords": [
+          "function"
+        ],
+        "import_prefixes": [
+          "source ",
+          ". "
+        ]
+      }
+    }
+  ]
+}

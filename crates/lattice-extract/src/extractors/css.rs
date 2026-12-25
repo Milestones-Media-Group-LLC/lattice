@@ -1,43 +1,23 @@
-use anyhow::Result;
-use lattice_core::{
-    EdgeKind, FileExtraction, FileExtractor, FileInput, NodeKind, ServiceDescriptor, ServiceKind,
-};
+use lattice_core::{EdgeKind, NodeKind};
 use tree_sitter::Node as TsNode;
 
-use super::path_has_extension;
 use super::support::{
-    clean_local_web_ref, collapse_whitespace_truncated, run_ts_extractor, TsExtractCtx,
+    clean_local_web_ref, collapse_whitespace_truncated, LanguageSpec, TsExtractCtx,
 };
 
-#[derive(Debug, Default, Clone, Copy)]
-pub struct CssExtractor;
-
-impl CssExtractor {
-    pub const ID: &'static str = "extractor.ast.css";
-    pub const VERSION: &'static str = "0.1.0";
-}
-
-impl FileExtractor for CssExtractor {
-    fn descriptor(&self) -> ServiceDescriptor {
-        ServiceDescriptor {
-            id: Self::ID.to_string(),
-            kind: ServiceKind::Extractor,
-            version: Self::VERSION.to_string(),
-            contract_req: "^1.0".to_string(),
-            priority: 10,
-            capabilities: vec!["css".to_string()],
-        }
-    }
-
-    fn matches(&self, rel_path: &str) -> bool {
-        path_has_extension(rel_path, &["css"])
-    }
-
-    fn extract(&self, input: &FileInput<'_>) -> Result<FileExtraction> {
-        let lang = tree_sitter_css::LANGUAGE.into();
-        run_ts_extractor(&lang, "css", Self::ID, Self::VERSION, input, visit_css)
+fn css_spec() -> LanguageSpec {
+    LanguageSpec {
+        id: CssExtractor::ID,
+        version: CssExtractor::VERSION,
+        language: "css",
+        complexity_lang: "css",
+        extensions: &["css"],
+        grammar: || tree_sitter_css::LANGUAGE.into(),
+        visit: visit_css,
     }
 }
+
+crate::impl_ts_extractor!(CssExtractor, css_spec, "extractor.ast.css", "0.1.0");
 
 fn unquote_css_string(raw: &str) -> &str {
     let trimmed = raw.trim();
@@ -192,14 +172,9 @@ fn visit_css(ctx: &mut TsExtractCtx<'_>, node: TsNode<'_>, owner_id: &str, scope
             if let Some(name_node) = direct_child_by_kind(node, "keyframes_name") {
                 let name = ctx.text(name_node);
                 if !name.is_empty() {
-                    let kf_id = ctx.add_symbol(
-                        owner_id,
-                        scope,
-                        name.clone(),
-                        NodeKind::Module,
-                        node,
-                        Some("@keyframes".to_string()),
-                    );
+                    let kf_id =
+                        ctx.add_symbol(owner_id, scope, name.clone(), NodeKind::Module, node);
+                    ctx.attach_signature(Some("@keyframes".to_string()));
                     ctx.walk_children(node, &kf_id, Some(&name), visit_css);
                     return;
                 }
@@ -207,14 +182,9 @@ fn visit_css(ctx: &mut TsExtractCtx<'_>, node: TsNode<'_>, owner_id: &str, scope
         }
         "at_rule" => {
             if let Some(layer_name) = extract_layer_name(node, ctx.source()) {
-                let layer_id = ctx.add_symbol(
-                    owner_id,
-                    scope,
-                    layer_name.clone(),
-                    NodeKind::Module,
-                    node,
-                    Some("@layer".to_string()),
-                );
+                let layer_id =
+                    ctx.add_symbol(owner_id, scope, layer_name.clone(), NodeKind::Module, node);
+                ctx.attach_signature(Some("@layer".to_string()));
                 ctx.walk_children(node, &layer_id, Some(&layer_name), visit_css);
                 return;
             }
@@ -223,14 +193,8 @@ fn visit_css(ctx: &mut TsExtractCtx<'_>, node: TsNode<'_>, owner_id: &str, scope
             if let Some(sel_node) = direct_child_by_kind(node, "selectors") {
                 let selector = collapse_whitespace_truncated(&ctx.text(sel_node), 120);
                 if !selector.is_empty() {
-                    let rule_id = ctx.add_symbol(
-                        owner_id,
-                        scope,
-                        selector.clone(),
-                        NodeKind::Class,
-                        node,
-                        None,
-                    );
+                    let rule_id =
+                        ctx.add_symbol(owner_id, scope, selector.clone(), NodeKind::Class, node);
                     ctx.walk_children(node, &rule_id, Some(&selector), visit_css);
                     return;
                 }
@@ -241,14 +205,9 @@ fn visit_css(ctx: &mut TsExtractCtx<'_>, node: TsNode<'_>, owner_id: &str, scope
                 let prop_name = ctx.text(prop_node);
                 if prop_name.starts_with("--") {
                     let value_sig = extract_declaration_value(node, ctx.source());
-                    let prop_id = ctx.add_symbol(
-                        owner_id,
-                        scope,
-                        prop_name,
-                        NodeKind::ConfigKey,
-                        node,
-                        value_sig,
-                    );
+                    let prop_id =
+                        ctx.add_symbol(owner_id, scope, prop_name, NodeKind::ConfigKey, node);
+                    ctx.attach_signature(value_sig);
                     ctx.walk_children(node, &prop_id, scope, visit_css);
                     return;
                 }
@@ -280,7 +239,7 @@ fn visit_css(ctx: &mut TsExtractCtx<'_>, node: TsNode<'_>, owner_id: &str, scope
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lattice_core::{validate_provenance, Confidence};
+    use lattice_core::{validate_provenance, Confidence, FileExtractor, FileInput};
 
     #[test]
     fn css_extractor_parses_imports_tokens_rules_layers_keyframes_and_urls() {
