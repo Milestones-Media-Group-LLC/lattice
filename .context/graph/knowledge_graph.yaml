@@ -21,15 +21,15 @@ nodes:
       - crates/lattice-extract/src/lib.rs
       - crates/lattice-extract/src/ast.rs
       - crates/lattice-extract/src/extractors/mod.rs
-      - crates/lattice-extract/src/extractors/support.rs
-      - crates/lattice-extract/src/extractors/rust.rs
-      - crates/lattice-extract/src/extractors/dart.rs
-      - crates/lattice-extract/src/extractors/go.rs
-      - crates/lattice-extract/src/extractors/python.rs
-      - crates/lattice-extract/src/extractors/js_ts.rs
-      - crates/lattice-extract/src/extractors/proto.rs
-      - crates/lattice-extract/src/extractors/html.rs
-      - crates/lattice-extract/src/extractors/css.rs
+      - crates/lattice-ts-spine/src/support.rs
+      - languages/lattice-lang-rust/src/lib.rs
+      - languages/lattice-lang-dart/src/lib.rs
+      - languages/lattice-lang-go/src/lib.rs
+      - languages/lattice-lang-python/src/lib.rs
+      - languages/lattice-lang-js-ts/src/lib.rs
+      - languages/lattice-lang-proto/src/lib.rs
+      - languages/lattice-lang-html/src/lib.rs
+      - languages/lattice-lang-css/src/lib.rs
       - crates/lattice-extract/src/extractors/markdown.rs
       - crates/lattice-extract/src/extractors/yaml.rs
       - crates/lattice-extract/src/extractors/json.rs
@@ -40,8 +40,8 @@ nodes:
     related: [lattice_core, lattice_app]
     tests:
       - crates/lattice-extract/src/lib.rs
-      - crates/lattice-extract/src/extractors/html.rs
-      - crates/lattice-extract/src/extractors/css.rs
+      - languages/lattice-lang-html/src/lib.rs
+      - languages/lattice-lang-css/src/lib.rs
       - crates/lattice-extract/src/extractors/scip.rs
       - crates/lattice-extract/src/extractors/manifest.rs
       - crates/lattice-extract/src/extractors/git.rs
