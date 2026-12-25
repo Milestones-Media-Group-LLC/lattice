@@ -14,3 +14,4 @@
 | Guarded Kanban lifecycle | [orchestration/kanban-lifecycle.md](orchestration/kanban-lifecycle.md) | State transitions, DoR, and DoD (`task check`) |
 | Session handoff schema | [orchestration/handoff-template.md](orchestration/handoff-template.md) | Standardized board card format |
 | Authoritative task board | [kanban/board.yaml](kanban/board.yaml) | Milestone status, verification evidence, and roadmap cards |
+| Agent-enhanced graph ADR | [../docs/decisions/adr-agent-enhanced-graphs.md](../docs/decisions/adr-agent-enhanced-graphs.md) | `INFERRED`-only semantic overlay and blindspot dossier contract (`LAT-011`) |

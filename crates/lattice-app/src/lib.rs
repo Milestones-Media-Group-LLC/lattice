@@ -1,3 +1,4 @@
+pub mod assist;
 pub mod federation;
 pub mod mcp_modules;
 pub mod path_guard;
@@ -8,6 +9,7 @@ pub mod watch;
 /// Backwards-compatibility alias for the unified [`watch`] module.
 pub use watch as watch_adaptive;
 
+pub use assist::{apply_overlay_to_graph, export_dossier_from_graph};
 pub use federation::{FederationOutcome, FederationRequest, RepoTarget};
 pub use lattice_graph::{PipelinePreset, SemanticSearchHit, SemanticSearchOptions};
 pub use mcp_modules::*;
