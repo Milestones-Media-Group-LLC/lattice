@@ -46,7 +46,7 @@ fn default_generic_profile() -> LanguageProfile {
         param_style: ParamSyntaxStyle::Unspecified as i32,
         catch_keywords: sv(&["catch", "except", "rescue"]),
         fn_keywords: sv(&["fn", "fun", "func", "function", "def"]),
-        type_keywords: sv(&["class", "struct", "enum", "interface", "trait"]),
+        type_keywords: sv(&["class", "struct", "enum", "interface", "trait", "table"]),
         import_prefixes: sv(&["import ", "use ", "using ", "require ", "#include "]),
     }
 }

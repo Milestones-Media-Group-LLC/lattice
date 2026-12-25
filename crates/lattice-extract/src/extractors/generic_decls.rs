@@ -121,6 +121,7 @@ const DECL_MODIFIERS: &[&str] = &[
     "override",
     "typedef",
     "declare",
+    "create",
 ];
 
 const TYPE_KEYWORDS: &[(&str, NodeKind)] = &[
@@ -170,7 +171,8 @@ fn valid_ident(raw: &str) -> Option<String> {
 }
 
 fn is_decl_modifier(tok: &str) -> bool {
-    DECL_MODIFIERS.contains(&tok.split('(').next().unwrap_or(tok))
+    let base = tok.split('(').next().unwrap_or(tok).to_ascii_lowercase();
+    DECL_MODIFIERS.contains(&base.as_str())
 }
 
 fn skip_modifiers(tokens: &[&str]) -> usize {
@@ -215,16 +217,16 @@ pub(crate) fn extract_type_decl(
     code: &str,
     profile: &LanguageProfile,
 ) -> Option<(NodeKind, String)> {
-    if code.contains('(') && !code.contains("record ") && !code.contains("class ") {
-        return None;
-    }
     let tokens: Vec<&str> = code.split_whitespace().collect();
     let idx = skip_modifiers(&tokens);
-    let kw = *tokens.get(idx)?;
+    let kw = tokens.get(idx)?.to_ascii_lowercase();
+    if code.contains('(') && !matches!(kw.as_str(), "record" | "class" | "table") {
+        return None;
+    }
     let kind = TYPE_KEYWORDS
         .iter()
-        .find_map(|&(k, nk)| (k == kw).then_some(nk))?;
-    if !profile.type_keywords.is_empty() && !profile.type_keywords.iter().any(|k| k == kw) {
+        .find_map(|&(k, nk)| (k == kw.as_str()).then_some(nk))?;
+    if !profile.type_keywords.is_empty() && !profile.type_keywords.iter().any(|k| k == &kw) {
         return None;
     }
     let name = tokens.get(idx + 1).and_then(|raw| valid_ident(raw))?;
