@@ -1,8 +1,8 @@
 //! Canonical Tree-sitter AST complexity collector emitting privacy-preserving
 //! [`FileComplexityMetrics`] for any built-in AST language.
 
-use crate::ast::{self, AstError, Lang, WalkLimits};
-use crate::extractors::complexity_helpers::{
+use crate::ast_walk::{self, AstError, WalkLimits};
+use crate::complexity_helpers::{
     body_stats, count_parameters, has_banner_divider, has_dart_override_annotation,
     has_test_attribute, is_branch_node, is_control_node, is_fn_node, is_single_method_abstraction,
     is_swallowed_catch, line_prefix_is_whitespace, node_text,
@@ -221,7 +221,11 @@ impl<'a> WalkAccum<'a> {
         };
         if matches!(
             node.kind(),
-            "call_expression" | "call" | "macro_invocation" | "argument_part"
+            "call_expression"
+                | "call"
+                | "macro_invocation"
+                | "argument_part"
+                | "constructor_invocation"
         ) {
             active.call_count += 1;
         }
@@ -240,7 +244,10 @@ impl<'a> WalkAccum<'a> {
         let line = u32::try_from(node.start_position().row + 1).unwrap_or(u32::MAX);
         self.flush_finished_scopes(depth, node.start_byte());
         self.record_scopes(node, depth);
-        if matches!(kind, "line_comment" | "block_comment" | "comment") {
+        if matches!(
+            kind,
+            "line_comment" | "block_comment" | "comment" | "documentation_comment"
+        ) {
             self.record_comment(node, line);
             return;
         }
@@ -251,6 +258,8 @@ impl<'a> WalkAccum<'a> {
                 | "import_from_statement"
                 | "import_spec"
                 | "import_or_export"
+                | "part_directive"
+                | "part_of_directive"
         ) {
             self.imports_count += 1;
         }
@@ -277,7 +286,7 @@ pub fn collect_tree_complexity(
 ) -> Result<FileComplexityMetrics, AstError> {
     let src = std::str::from_utf8(bytes).unwrap_or("");
     let mut acc = WalkAccum::new(lang_name, bytes, src);
-    let walk_stats = ast::walk_tree(tree, WalkLimits::DEFAULT, |node, depth| {
+    let walk_stats = ast_walk::walk_tree(tree, WalkLimits::DEFAULT, |node, depth| {
         acc.visit(node, depth);
         Ok::<(), AstError>(())
     })?;
@@ -306,13 +315,4 @@ pub fn collect_tree_complexity(
         single_method_interface_lines: acc.single_method_lines,
         callables: acc.callables,
     })
-}
-
-/// Convenience entry point keyed by [`Lang`].
-pub fn collect_ast_complexity(
-    lang: Lang,
-    tree: &Tree,
-    bytes: &[u8],
-) -> Result<FileComplexityMetrics, AstError> {
-    collect_tree_complexity(lang.name(), tree, bytes)
 }

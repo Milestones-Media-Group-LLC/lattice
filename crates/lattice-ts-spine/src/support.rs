@@ -1,14 +1,23 @@
 //! Shared Tree-sitter Strategy (`TreeSitterStrategy` + `LanguageSpec`) running on [`AnalysisSpine`].
 
-use super::complexity::collect_tree_complexity;
-use super::path_has_extension;
-use super::unknown_edges::scan_unknown_edges;
+use crate::ast_walk::MAX_AST_DEPTH;
+use crate::complexity::collect_tree_complexity;
+use crate::unknown_edges::scan_unknown_edges;
 use anyhow::{anyhow, Result};
 use lattice_core::{
     AdapterCapability, AdapterManifest, AdapterRuntime, AnalysisBuilder, EdgeKind, NodeKind,
     SpineInput, SymbolSpec, SyntaxStrategy, ADAPTER_MANIFEST_SCHEMA_VERSION,
 };
+use std::path::Path;
 use tree_sitter::{Language, Node as TsNode, Parser};
+
+/// Return `true` when `rel_path` ends with one of `exts` (exact extension match without dot).
+pub fn path_has_extension(rel_path: &str, exts: &[&str]) -> bool {
+    let Some(ext) = Path::new(rel_path).extension().and_then(|s| s.to_str()) else {
+        return false;
+    };
+    exts.contains(&ext)
+}
 
 /// Declarative specification for a built-in Tier 1 Tree-sitter language strategy.
 #[derive(Clone, Copy)]
@@ -100,8 +109,7 @@ impl SyntaxStrategy for TreeSitterStrategy {
             (self.spec.visit)(&mut ctx, tree.root_node(), &file_id, None);
             if ctx.depth_exceeded {
                 return Err(anyhow!(
-                    "AST depth limit ({}) exceeded in {}",
-                    crate::ast::MAX_AST_DEPTH,
+                    "AST depth limit ({MAX_AST_DEPTH}) exceeded in {}",
                     input.rel_path
                 ));
             }
@@ -128,14 +136,14 @@ macro_rules! impl_ts_extractor {
             pub const ID: &'static str = $id;
             pub const VERSION: &'static str = $version;
 
-            pub fn strategy() -> $crate::extractors::support::TreeSitterStrategy {
-                $crate::extractors::support::TreeSitterStrategy::new($spec_fn())
+            pub fn strategy() -> $crate::TreeSitterStrategy {
+                $crate::TreeSitterStrategy::new($spec_fn())
             }
         }
 
         impl lattice_core::FileExtractor for $struct_name {
             fn descriptor(&self) -> lattice_core::ServiceDescriptor {
-                $crate::spine::SpineAdapter::new(Self::strategy()).descriptor()
+                lattice_core::SpineAdapter::new(Self::strategy()).descriptor()
             }
 
             fn runtime(&self) -> lattice_core::AdapterRuntime {
@@ -150,14 +158,14 @@ macro_rules! impl_ts_extractor {
             }
 
             fn matches(&self, rel_path: &str) -> bool {
-                $crate::spine::SpineAdapter::new(Self::strategy()).matches(rel_path)
+                lattice_core::SpineAdapter::new(Self::strategy()).matches(rel_path)
             }
 
             fn extract(
                 &self,
                 input: &lattice_core::FileInput<'_>,
             ) -> anyhow::Result<lattice_core::FileExtraction> {
-                $crate::spine::SpineAdapter::new(Self::strategy()).extract(input)
+                lattice_core::SpineAdapter::new(Self::strategy()).extract(input)
             }
 
             fn analyze(
@@ -165,7 +173,7 @@ macro_rules! impl_ts_extractor {
                 input: &lattice_core::FileInput<'_>,
                 requested: &[lattice_core::AdapterCapability],
             ) -> anyhow::Result<lattice_core::FileAnalysis> {
-                $crate::spine::SpineAdapter::new(Self::strategy()).analyze(input, requested)
+                lattice_core::SpineAdapter::new(Self::strategy()).analyze(input, requested)
             }
         }
     };
@@ -232,7 +240,7 @@ impl<'a> TsExtractCtx<'a> {
         scope: Option<&str>,
         visit: fn(&mut TsExtractCtx<'_>, TsNode<'_>, &str, Option<&str>),
     ) {
-        if self.depth_exceeded || self.depth >= crate::ast::MAX_AST_DEPTH {
+        if self.depth_exceeded || self.depth >= MAX_AST_DEPTH {
             self.depth_exceeded = true;
             return;
         }
@@ -328,8 +336,7 @@ pub fn is_noise_callee(name: &str) -> bool {
     )
 }
 
-#[cfg(any(feature = "lang-html", feature = "lang-css"))]
-pub(crate) fn clean_local_web_ref(raw: &str) -> Option<String> {
+pub fn clean_local_web_ref(raw: &str) -> Option<String> {
     let trimmed = raw
         .trim()
         .trim_matches(|c| c == '"' || c == '\'' || c == ';')
@@ -358,8 +365,7 @@ pub(crate) fn clean_local_web_ref(raw: &str) -> Option<String> {
     (!no_query.is_empty()).then(|| no_query.to_string())
 }
 
-#[cfg(any(feature = "lang-html", feature = "lang-css"))]
-pub(crate) fn collapse_whitespace_truncated(raw: &str, max_chars: usize) -> String {
+pub fn collapse_whitespace_truncated(raw: &str, max_chars: usize) -> String {
     let mut out = String::new();
     let mut count = 0usize;
     let mut in_ws = true;

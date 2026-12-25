@@ -1,7 +1,35 @@
-use lattice_core::{EdgeKind, NodeKind};
-use tree_sitter::Node as TsNode;
+//! Self-contained Rust Tier-1 AST Language MFE (`lattice-lang-rust`).
+#![forbid(unsafe_code)]
 
-use super::support::{last_ident, LanguageSpec, TsExtractCtx};
+use lattice_core::{EdgeKind, FileExtractor, LanguageFingerprint, LanguagePackage, NodeKind};
+use lattice_ts_spine::{last_ident, tree_sitter::Node as TsNode, LanguageSpec, TsExtractCtx};
+use std::sync::Arc;
+
+/// Canonical `.textproto` fingerprint embedded in this language package.
+pub const FINGERPRINT_TEXTPROTO: &str = include_str!("../fingerprint.textproto");
+
+/// Compiled Tree-sitter grammar for Rust.
+pub fn language() -> lattice_ts_spine::tree_sitter::Language {
+    tree_sitter_rust::LANGUAGE.into()
+}
+
+/// Self-contained Rust [`LanguagePackage`] MFE descriptor.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct RustLanguagePackage;
+
+impl LanguagePackage for RustLanguagePackage {
+    fn language(&self) -> &'static str {
+        "rust"
+    }
+
+    fn fingerprint(&self) -> Option<LanguageFingerprint> {
+        LanguageFingerprint::from_textproto(FINGERPRINT_TEXTPROTO).ok()
+    }
+
+    fn extractors(&self) -> Vec<Arc<dyn FileExtractor>> {
+        vec![Arc::new(RustExtractor)]
+    }
+}
 
 fn rust_spec() -> LanguageSpec {
     LanguageSpec {
@@ -10,12 +38,12 @@ fn rust_spec() -> LanguageSpec {
         language: "rust",
         complexity_lang: "rust",
         extensions: &["rs"],
-        grammar: || tree_sitter_rust::LANGUAGE.into(),
+        grammar: language,
         visit: visit_rust,
     }
 }
 
-crate::impl_ts_extractor!(RustExtractor, rust_spec, "extractor.ast.rust", "0.1.0");
+lattice_ts_spine::impl_ts_extractor!(RustExtractor, rust_spec, "extractor.ast.rust", "0.1.0");
 
 fn visit_rust(ctx: &mut TsExtractCtx<'_>, node: TsNode<'_>, owner_id: &str, scope: Option<&str>) {
     match node.kind() {

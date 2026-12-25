@@ -5,10 +5,12 @@ mod adapter_proto;
 pub mod overlay;
 pub mod safe_io;
 pub mod service;
+pub mod spine;
 
 pub use adapter::*;
 pub use overlay::*;
 pub use service::*;
+pub use spine::*;
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};

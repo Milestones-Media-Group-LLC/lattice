@@ -1,7 +1,30 @@
-use lattice_core::{EdgeKind, NodeKind};
-use tree_sitter::Node as TsNode;
+//! Self-contained Protobuf Tier-1 AST Language MFE (`lattice-lang-proto`).
+#![forbid(unsafe_code)]
 
-use super::support::{find_first_descendant_text, LanguageSpec, TsExtractCtx};
+use lattice_core::{EdgeKind, FileExtractor, LanguagePackage, NodeKind};
+use lattice_ts_spine::{
+    find_first_descendant_text, tree_sitter::Node as TsNode, LanguageSpec, TsExtractCtx,
+};
+use std::sync::Arc;
+
+/// Compiled Tree-sitter grammar for Protobuf.
+pub fn language() -> lattice_ts_spine::tree_sitter::Language {
+    tree_sitter_proto::LANGUAGE.into()
+}
+
+/// Self-contained Protobuf [`LanguagePackage`] MFE descriptor.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct ProtoLanguagePackage;
+
+impl LanguagePackage for ProtoLanguagePackage {
+    fn language(&self) -> &'static str {
+        "protobuf"
+    }
+
+    fn extractors(&self) -> Vec<Arc<dyn FileExtractor>> {
+        vec![Arc::new(ProtoExtractor)]
+    }
+}
 
 fn proto_spec() -> LanguageSpec {
     LanguageSpec {
@@ -10,12 +33,12 @@ fn proto_spec() -> LanguageSpec {
         language: "protobuf",
         complexity_lang: "proto",
         extensions: &["proto"],
-        grammar: || tree_sitter_proto::LANGUAGE.into(),
+        grammar: language,
         visit: visit_proto,
     }
 }
 
-crate::impl_ts_extractor!(ProtoExtractor, proto_spec, "extractor.ast.proto", "0.1.0");
+lattice_ts_spine::impl_ts_extractor!(ProtoExtractor, proto_spec, "extractor.ast.proto", "0.1.0");
 
 fn visit_proto(ctx: &mut TsExtractCtx<'_>, node: TsNode<'_>, owner_id: &str, scope: Option<&str>) {
     match node.kind() {

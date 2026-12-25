@@ -1,0 +1,14 @@
+[package]
+name = "lattice-ts-spine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+lattice-core.workspace = true
+tree-sitter.workspace = true
+
+[lints]
+workspace = true

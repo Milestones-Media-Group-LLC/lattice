@@ -2,12 +2,21 @@
 resolver = "2"
 members = [
     "crates/lattice-core",
+    "crates/lattice-ts-spine",
     "crates/lattice-extract",
     "crates/lattice-graph",
     "crates/lattice-report",
     "crates/lattice-mcp",
     "crates/lattice-app",
     "crates/lattice-cli",
+    "languages/lattice-lang-css",
+    "languages/lattice-lang-dart",
+    "languages/lattice-lang-go",
+    "languages/lattice-lang-html",
+    "languages/lattice-lang-js-ts",
+    "languages/lattice-lang-proto",
+    "languages/lattice-lang-python",
+    "languages/lattice-lang-rust",
 ]
 
 [workspace.package]
@@ -24,7 +33,7 @@ anyhow = "1.0"
 clap = { version = "4.6", features = ["derive"] }
 hex = "0.4"
 ignore = "0.4"
-mmg-public-proto = { git = "https://github.com/Milestones-Media-Group-LLC/protos-public.git", rev = "9c875b4dbdd741a2ca32d93c5756a94849b6e748" }
+mmg-public-proto = { git = "https://github.com/Milestones-Media-Group-LLC/protos-public.git", rev = "fab96345cdfcc2572509bf41569420328378cf05" }
 petgraph = "0.8"
 prost = "0.14"
 rayon = "1.10"
@@ -45,11 +54,20 @@ tree-sitter-rust = "0.24"
 tree-sitter-typescript = "0.23"
 
 lattice-core = { path = "crates/lattice-core" }
+lattice-ts-spine = { path = "crates/lattice-ts-spine" }
 lattice-extract = { path = "crates/lattice-extract" }
 lattice-graph = { path = "crates/lattice-graph" }
 lattice-report = { path = "crates/lattice-report" }
 lattice-mcp = { path = "crates/lattice-mcp" }
 lattice-app = { path = "crates/lattice-app" }
+lattice-lang-css = { path = "languages/lattice-lang-css" }
+lattice-lang-dart = { path = "languages/lattice-lang-dart" }
+lattice-lang-go = { path = "languages/lattice-lang-go" }
+lattice-lang-html = { path = "languages/lattice-lang-html" }
+lattice-lang-js-ts = { path = "languages/lattice-lang-js-ts" }
+lattice-lang-proto = { path = "languages/lattice-lang-proto" }
+lattice-lang-python = { path = "languages/lattice-lang-python" }
+lattice-lang-rust = { path = "languages/lattice-lang-rust" }
 
 [profile.release]
 lto = "thin"

@@ -1,5 +1,6 @@
 //! Canonical built-in [`LanguageFingerprint`] definitions and [`LanguageProfile`] parser
-//! specifications loaded from per-language `.textproto` files (`fingerprints/<lang>.textproto`).
+//! specifications loaded from each language MFE (`languages/lattice-lang-<name>/fingerprint.textproto`)
+//! and each Tier-3 pack (`languages/packs/<name>/fingerprint.textproto`).
 
 use lattice_core::{
     BlockDelimiterStyle, CommentStyle, FingerprintBundle, LanguageFingerprint, LanguageProfile,
@@ -8,26 +9,76 @@ use lattice_core::{
 use std::sync::OnceLock;
 
 const BUILTIN_TEXTPROTOS: &[(&str, &str)] = &[
-    ("rust", include_str!("fingerprints/rust.textproto")),
-    ("go", include_str!("fingerprints/go.textproto")),
-    ("python", include_str!("fingerprints/python.textproto")),
+    // Tier-1 AST Language MFEs (each owns its canonical fingerprint.textproto)
+    (
+        "rust",
+        include_str!("../../../../languages/lattice-lang-rust/fingerprint.textproto"),
+    ),
+    (
+        "go",
+        include_str!("../../../../languages/lattice-lang-go/fingerprint.textproto"),
+    ),
+    (
+        "python",
+        include_str!("../../../../languages/lattice-lang-python/fingerprint.textproto"),
+    ),
     (
         "typescript",
-        include_str!("fingerprints/typescript.textproto"),
+        include_str!("../../../../languages/lattice-lang-js-ts/fingerprint.textproto"),
     ),
-    ("dart", include_str!("fingerprints/dart.textproto")),
-    ("css", include_str!("fingerprints/css.textproto")),
-    ("xml", include_str!("fingerprints/xml.textproto")),
-    ("java", include_str!("fingerprints/java.textproto")),
-    ("kotlin", include_str!("fingerprints/kotlin.textproto")),
-    ("csharp", include_str!("fingerprints/csharp.textproto")),
-    ("cpp", include_str!("fingerprints/cpp.textproto")),
-    ("c", include_str!("fingerprints/c.textproto")),
-    ("swift", include_str!("fingerprints/swift.textproto")),
-    ("ruby", include_str!("fingerprints/ruby.textproto")),
-    ("zig", include_str!("fingerprints/zig.textproto")),
-    ("php", include_str!("fingerprints/php.textproto")),
-    ("shell", include_str!("fingerprints/shell.textproto")),
+    (
+        "dart",
+        include_str!("../../../../languages/lattice-lang-dart/fingerprint.textproto"),
+    ),
+    (
+        "css",
+        include_str!("../../../../languages/lattice-lang-css/fingerprint.textproto"),
+    ),
+    // Tier-3 .textproto Packs (self-contained folders ready to graduate in-place to Tier-1 MFEs)
+    (
+        "xml",
+        include_str!("../../../../languages/packs/xml/fingerprint.textproto"),
+    ),
+    (
+        "java",
+        include_str!("../../../../languages/packs/java/fingerprint.textproto"),
+    ),
+    (
+        "kotlin",
+        include_str!("../../../../languages/packs/kotlin/fingerprint.textproto"),
+    ),
+    (
+        "csharp",
+        include_str!("../../../../languages/packs/csharp/fingerprint.textproto"),
+    ),
+    (
+        "cpp",
+        include_str!("../../../../languages/packs/cpp/fingerprint.textproto"),
+    ),
+    (
+        "c",
+        include_str!("../../../../languages/packs/c/fingerprint.textproto"),
+    ),
+    (
+        "swift",
+        include_str!("../../../../languages/packs/swift/fingerprint.textproto"),
+    ),
+    (
+        "ruby",
+        include_str!("../../../../languages/packs/ruby/fingerprint.textproto"),
+    ),
+    (
+        "zig",
+        include_str!("../../../../languages/packs/zig/fingerprint.textproto"),
+    ),
+    (
+        "php",
+        include_str!("../../../../languages/packs/php/fingerprint.textproto"),
+    ),
+    (
+        "shell",
+        include_str!("../../../../languages/packs/shell/fingerprint.textproto"),
+    ),
 ];
 
 fn cached_fingerprints() -> &'static [LanguageFingerprint] {
@@ -37,7 +88,7 @@ fn cached_fingerprints() -> &'static [LanguageFingerprint] {
             .iter()
             .map(|(name, raw)| {
                 LanguageFingerprint::from_textproto(raw).unwrap_or_else(|err| {
-                    panic!("embedded fingerprints/{name}.textproto failed to parse: {err}")
+                    panic!("embedded fingerprint.textproto for '{name}' failed to parse: {err}")
                 })
             })
             .collect()

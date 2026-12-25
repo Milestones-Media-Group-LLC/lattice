@@ -1,7 +1,35 @@
-use lattice_core::{EdgeKind, NodeKind};
-use tree_sitter::Node as TsNode;
+//! Self-contained Go Tier-1 AST Language MFE (`lattice-lang-go`).
+#![forbid(unsafe_code)]
 
-use super::support::{last_ident, LanguageSpec, TsExtractCtx};
+use lattice_core::{EdgeKind, FileExtractor, LanguageFingerprint, LanguagePackage, NodeKind};
+use lattice_ts_spine::{last_ident, tree_sitter::Node as TsNode, LanguageSpec, TsExtractCtx};
+use std::sync::Arc;
+
+/// Canonical `.textproto` fingerprint embedded in this language package.
+pub const FINGERPRINT_TEXTPROTO: &str = include_str!("../fingerprint.textproto");
+
+/// Compiled Tree-sitter grammar for Go.
+pub fn language() -> lattice_ts_spine::tree_sitter::Language {
+    tree_sitter_go::LANGUAGE.into()
+}
+
+/// Self-contained Go [`LanguagePackage`] MFE descriptor.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct GoLanguagePackage;
+
+impl LanguagePackage for GoLanguagePackage {
+    fn language(&self) -> &'static str {
+        "go"
+    }
+
+    fn fingerprint(&self) -> Option<LanguageFingerprint> {
+        LanguageFingerprint::from_textproto(FINGERPRINT_TEXTPROTO).ok()
+    }
+
+    fn extractors(&self) -> Vec<Arc<dyn FileExtractor>> {
+        vec![Arc::new(GoExtractor)]
+    }
+}
 
 fn go_spec() -> LanguageSpec {
     LanguageSpec {
@@ -10,12 +38,12 @@ fn go_spec() -> LanguageSpec {
         language: "go",
         complexity_lang: "go",
         extensions: &["go"],
-        grammar: || tree_sitter_go::LANGUAGE.into(),
+        grammar: language,
         visit: visit_go,
     }
 }
 
-crate::impl_ts_extractor!(GoExtractor, go_spec, "extractor.ast.go", "0.1.0");
+lattice_ts_spine::impl_ts_extractor!(GoExtractor, go_spec, "extractor.ast.go", "0.1.0");
 
 fn visit_go(ctx: &mut TsExtractCtx<'_>, node: TsNode<'_>, owner_id: &str, scope: Option<&str>) {
     match node.kind() {
