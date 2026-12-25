@@ -10,9 +10,10 @@ pub use mmg_public_proto::graph::v1::{
     AdapterCapability, AdapterManifest, AdapterRuntime, BlockDelimiterStyle, CallableMetrics,
     CommentStyle, FileAnalysis as ProtoFileAnalysis, FileAnalysisRequest, FileComplexityMetrics,
     FingerprintBundle, LanguageFingerprint, LanguageProfile, ParamSyntaxStyle, RidgeFeature,
-    RidgeKind, RidgeScoreCard, RidgeVector, SignalFusionResult, StringDelimiterStyle,
-    UnknownEdgeMarker,
+    RidgeKind, RidgeScoreCard, RidgeVector, SignalFusionResult, SignalLayer, StringDelimiterStyle,
+    TieBreakerRule, UnknownEdgeMarker,
 };
+pub use mmg_public_proto::textproto::TextProtoError;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::BTreeMap;

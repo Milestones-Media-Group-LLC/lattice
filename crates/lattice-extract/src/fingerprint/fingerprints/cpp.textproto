@@ -1,0 +1,83 @@
+# proto-file: mmg/graph/v1/fingerprint.proto
+# proto-message: mmg.graph.v1.LanguageFingerprint
+
+schema_version: 1
+language: "cpp"
+extensions: "cpp"
+extensions: "cc"
+extensions: "cxx"
+extensions: "hpp"
+extensions: "hh"
+ambiguous_extensions: "h"
+ridges {
+  kind: RIDGE_KIND_LEXICAL_KEYWORDS
+  precision_weight: 1.5
+  features { key: "namespace" weight: 0.85 }
+  features { key: "template" weight: 0.95 }
+  features { key: "typename" weight: 0.95 }
+  features { key: "constexpr" weight: 0.95 }
+  features { key: "std" weight: 0.95 }
+  features { key: "vector" weight: 0.8 }
+  features { key: "explicit" weight: 0.85 }
+  features { key: "const" weight: 0.5 }
+}
+ridges {
+  kind: RIDGE_KIND_OPERATOR_BIGRAMS
+  precision_weight: 1.3
+  features { key: "::" weight: 0.95 }
+  features { key: "->" weight: 0.7 }
+  features { key: "<<" weight: 0.7 }
+  features { key: "#include" weight: 0.85 }
+}
+ridges {
+  kind: RIDGE_KIND_STRUCTURAL_GEOMETRY
+  precision_weight: 1.1
+  features { key: "semi_high" weight: 0.95 }
+  features { key: "braces" weight: 0.9 }
+  features { key: "c_comment" weight: 0.8 }
+  features { key: "preproc_hash" weight: 0.9 }
+}
+ridges {
+  kind: RIDGE_KIND_DECLARATION_SYNTAX
+  precision_weight: 1.2
+  features { key: "param_type_name" weight: 0.9 }
+  features { key: "decl_c_method" weight: 0.8 }
+}
+ridges {
+  kind: RIDGE_KIND_IMPORT_ERROR_IDIOMS
+  precision_weight: 1.3
+  features { key: "imp_include" weight: 0.95 }
+  features { key: "err_catch" weight: 0.8 }
+}
+profile {
+  comment_style: COMMENT_STYLE_C_STYLE
+  preprocessor_hash: true
+  string_style: STRING_DELIMITER_STYLE_DOUBLE_WITH_CHAR_SINGLE
+  block_style: BLOCK_DELIMITER_STYLE_BRACES
+  param_style: PARAM_SYNTAX_STYLE_TYPE_NAME
+  catch_keywords: "catch"
+  type_keywords: "class"
+  type_keywords: "struct"
+  type_keywords: "enum"
+  type_keywords: "namespace"
+  import_prefixes: "#include "
+}
+tie_breakers {
+  id: "cpp-vs-c-syntax"
+  competitor_languages: "c"
+  any_patterns: "namespace "
+  any_patterns: "class "
+  any_patterns: "template<"
+  any_patterns: "template <"
+  any_patterns: "std::"
+  any_patterns: "nullptr"
+  any_patterns: "constexpr"
+  any_patterns: "public:"
+  any_patterns: "private:"
+  any_patterns: "protected:"
+  any_patterns: "#include <iostream>"
+  any_patterns: "#include <vector>"
+  any_patterns: "#include <string>"
+  any_patterns: "virtual "
+  boost: 0.35
+}

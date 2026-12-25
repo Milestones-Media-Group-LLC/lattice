@@ -1,26 +1,60 @@
-//! Canonical built-in [`LanguageFingerprint`] ridge matrices and [`LanguageProfile`] parser
-//! specifications loaded from the embedded `mmg.graph.v1.FingerprintBundle` wire payload.
+//! Canonical built-in [`LanguageFingerprint`] definitions and [`LanguageProfile`] parser
+//! specifications loaded from per-language `.textproto` files (`fingerprints/<lang>.textproto`).
 
 use lattice_core::{
     BlockDelimiterStyle, CommentStyle, FingerprintBundle, LanguageFingerprint, LanguageProfile,
-    ParamSyntaxStyle, StringDelimiterStyle,
+    ParamSyntaxStyle, StringDelimiterStyle, LANGUAGE_FINGERPRINT_SCHEMA_VERSION,
 };
 use std::sync::OnceLock;
 
-const BUILTIN_BUNDLE_JSON: &str = include_str!("builtin_fingerprints.json");
+const BUILTIN_TEXTPROTOS: &[(&str, &str)] = &[
+    ("rust", include_str!("fingerprints/rust.textproto")),
+    ("go", include_str!("fingerprints/go.textproto")),
+    ("python", include_str!("fingerprints/python.textproto")),
+    (
+        "typescript",
+        include_str!("fingerprints/typescript.textproto"),
+    ),
+    ("dart", include_str!("fingerprints/dart.textproto")),
+    ("css", include_str!("fingerprints/css.textproto")),
+    ("xml", include_str!("fingerprints/xml.textproto")),
+    ("java", include_str!("fingerprints/java.textproto")),
+    ("kotlin", include_str!("fingerprints/kotlin.textproto")),
+    ("csharp", include_str!("fingerprints/csharp.textproto")),
+    ("cpp", include_str!("fingerprints/cpp.textproto")),
+    ("c", include_str!("fingerprints/c.textproto")),
+    ("swift", include_str!("fingerprints/swift.textproto")),
+    ("ruby", include_str!("fingerprints/ruby.textproto")),
+    ("zig", include_str!("fingerprints/zig.textproto")),
+    ("php", include_str!("fingerprints/php.textproto")),
+    ("shell", include_str!("fingerprints/shell.textproto")),
+];
 
 fn cached_fingerprints() -> &'static [LanguageFingerprint] {
     static CACHE: OnceLock<Vec<LanguageFingerprint>> = OnceLock::new();
     CACHE.get_or_init(|| {
-        let bundle: FingerprintBundle = serde_json::from_str(BUILTIN_BUNDLE_JSON)
-            .expect("embedded builtin_fingerprints.json must match mmg.graph.v1.FingerprintBundle");
-        bundle.fingerprints
+        BUILTIN_TEXTPROTOS
+            .iter()
+            .map(|(name, raw)| {
+                LanguageFingerprint::from_textproto(raw).unwrap_or_else(|err| {
+                    panic!("embedded fingerprints/{name}.textproto failed to parse: {err}")
+                })
+            })
+            .collect()
     })
 }
 
-/// Built-in 5-ridge prototype matrices + parser profiles for 17 languages.
+/// Built-in multi-ridge fingerprints, parser profiles, and fine tie-breakers for 17 languages.
 pub fn builtin_fingerprints() -> Vec<LanguageFingerprint> {
     cached_fingerprints().to_vec()
+}
+
+/// Export all built-in fingerprints as a portable `mmg.graph.v1.FingerprintBundle`.
+pub fn builtin_fingerprint_bundle() -> FingerprintBundle {
+    FingerprintBundle {
+        schema_version: LANGUAGE_FINGERPRINT_SCHEMA_VERSION,
+        fingerprints: builtin_fingerprints(),
+    }
 }
 
 /// Return the canonical [`LanguageProfile`] for `lang`, falling back to a safe C-style profile.

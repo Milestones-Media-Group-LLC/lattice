@@ -1,0 +1,78 @@
+# proto-file: mmg/graph/v1/fingerprint.proto
+# proto-message: mmg.graph.v1.LanguageFingerprint
+
+schema_version: 1
+language: "java"
+extensions: "java"
+ridges {
+  kind: RIDGE_KIND_LEXICAL_KEYWORDS
+  precision_weight: 1.5
+  features { key: "public" weight: 0.8 }
+  features { key: "class" weight: 0.7 }
+  features { key: "boolean" weight: 0.9 }
+  features { key: "extends" weight: 0.7 }
+  features { key: "implements" weight: 0.85 }
+  features { key: "package" weight: 0.7 }
+  features { key: "final" weight: 0.6 }
+  features { key: "record" weight: 0.7 }
+  features { key: "throws" weight: 0.9 }
+}
+ridges {
+  kind: RIDGE_KIND_OPERATOR_BIGRAMS
+  precision_weight: 1.0
+  features { key: "@override" weight: 0.8 }
+  features { key: "!=" weight: 0.4 }
+  features { key: "&&" weight: 0.5 }
+}
+ridges {
+  kind: RIDGE_KIND_STRUCTURAL_GEOMETRY
+  precision_weight: 1.0
+  features { key: "semi_high" weight: 0.95 }
+  features { key: "braces" weight: 0.9 }
+  features { key: "c_comment" weight: 0.8 }
+}
+ridges {
+  kind: RIDGE_KIND_DECLARATION_SYNTAX
+  precision_weight: 1.3
+  features { key: "vis_public" weight: 0.9 }
+  features { key: "param_type_name" weight: 0.9 }
+  features { key: "decl_c_method" weight: 0.8 }
+}
+ridges {
+  kind: RIDGE_KIND_IMPORT_ERROR_IDIOMS
+  precision_weight: 1.2
+  features { key: "imp_java" weight: 0.98 }
+  features { key: "imp_import" weight: 0.7 }
+  features { key: "err_catch" weight: 0.85 }
+}
+profile {
+  comment_style: COMMENT_STYLE_C_STYLE
+  string_style: STRING_DELIMITER_STYLE_DOUBLE_WITH_CHAR_SINGLE
+  block_style: BLOCK_DELIMITER_STYLE_BRACES
+  param_style: PARAM_SYNTAX_STYLE_TYPE_NAME
+  catch_keywords: "catch"
+  type_keywords: "class"
+  type_keywords: "interface"
+  type_keywords: "enum"
+  type_keywords: "record"
+  import_prefixes: "import "
+}
+tie_breakers {
+  id: "java-vs-cfamily"
+  competitor_languages: "csharp"
+  competitor_languages: "dart"
+  competitor_languages: "kotlin"
+  any_patterns: "System.out."
+  any_patterns: "public static void main"
+  any_patterns: "throws "
+  any_patterns: "implements "
+  any_patterns: "ArrayList<"
+  any_patterns: "HashMap<"
+  any_patterns: "@Override"
+  forbidden_patterns: "using System"
+  forbidden_patterns: "namespace "
+  forbidden_patterns: "package:flutter"
+  forbidden_patterns: "Widget build("
+  forbidden_patterns: "fun "
+  boost: 0.3
+}

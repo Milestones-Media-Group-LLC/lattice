@@ -76,7 +76,7 @@ fn sym_names(analysis: &FileAnalysis, kind: Option<NodeKind>) -> BTreeSet<String
         .nodes
         .iter()
         .filter(|n| !matches!(n.kind, NodeKind::File | NodeKind::Document))
-        .filter(|n| kind.map_or(true, |k| n.kind == k))
+        .filter(|n| kind.is_none_or(|k| n.kind == k))
         .map(|n| n.label.clone())
         .collect()
 }

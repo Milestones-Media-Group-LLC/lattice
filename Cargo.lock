@@ -422,6 +422,7 @@ dependencies = [
  "anyhow",
  "ignore",
  "lattice-core",
+ "prost",
  "rayon",
  "serde_json",
  "serde_yaml_ng",
@@ -495,7 +496,7 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 [[package]]
 name = "mmg-public-proto"
 version = "0.1.0"
-source = "git+https://github.com/Milestones-Media-Group-LLC/protos-public.git?rev=75b5a16014927f2cb9b0a992975eaaec5dfef0a2#75b5a16014927f2cb9b0a992975eaaec5dfef0a2"
+source = "git+https://github.com/Milestones-Media-Group-LLC/protos-public.git?rev=9c875b4dbdd741a2ca32d93c5756a94849b6e748#9c875b4dbdd741a2ca32d93c5756a94849b6e748"
 dependencies = [
  "prost",
  "serde",
