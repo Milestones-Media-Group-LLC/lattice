@@ -3,9 +3,18 @@
 #[cfg(feature = "ast-core")]
 pub mod ast;
 pub mod extractors;
+pub mod factory;
+pub mod spine;
 
 #[cfg(feature = "ast-core")]
 pub use ast::tree_sitter;
+#[cfg(feature = "fallback-generic")]
+pub use extractors::generic::{
+    fallback_language_for_ext, fallback_language_for_name, GenericFallbackStrategy,
+    GENERIC_FALLBACK_EXTENSIONS,
+};
+pub use factory::AdapterFactory;
+pub use spine::SpineAdapter;
 
 #[cfg(feature = "corpus-git")]
 pub use extractors::git::{GitHistoryConfig, GitHistoryCorpusExtractor};
@@ -18,8 +27,9 @@ use anyhow::{anyhow, Result};
 use ignore::WalkBuilder;
 use lattice_core::{
     contract_version_satisfies, normalize_rel, safe_io, sha256_hex, validate_provenance,
-    CorpusExtractor, ExtractionCache, FileExtraction, FileExtractor, FileInput, ServiceBoundary,
-    ServiceDescriptor, ServiceDiagnostic, ServiceKind, GRAPH_SCHEMA_VERSION,
+    AdapterCapability, AdapterManifest, CorpusExtractor, ExtractionCache, FileAnalysis,
+    FileExtraction, FileExtractor, FileInput, ServiceBoundary, ServiceDescriptor,
+    ServiceDiagnostic, ServiceKind, GRAPH_SCHEMA_VERSION,
 };
 use rayon::prelude::*;
 use std::collections::BTreeMap;
@@ -64,61 +74,26 @@ impl ExtractorRegistry {
 
     /// Construct a registry populated with all compiled-in feature-gated extractors.
     pub fn default_builtin() -> Self {
-        #[allow(unused_mut)]
-        let mut reg = Self::new();
+        AdapterFactory::default_registry()
+    }
 
-        #[cfg(feature = "lang-rust")]
-        reg.register_file(Arc::new(extractors::rust::RustExtractor))
-            .expect("valid built-in RustExtractor");
-        #[cfg(feature = "lang-dart")]
-        reg.register_file(Arc::new(extractors::dart::DartExtractor))
-            .expect("valid built-in DartExtractor");
-        #[cfg(feature = "lang-go")]
-        reg.register_file(Arc::new(extractors::go::GoExtractor))
-            .expect("valid built-in GoExtractor");
-        #[cfg(feature = "lang-python")]
-        reg.register_file(Arc::new(extractors::python::PythonExtractor))
-            .expect("valid built-in PythonExtractor");
-        #[cfg(feature = "lang-js-ts")]
-        {
-            reg.register_file(Arc::new(extractors::js_ts::TypeScriptExtractor))
-                .expect("valid built-in TypeScriptExtractor");
-            reg.register_file(Arc::new(extractors::js_ts::TsxExtractor))
-                .expect("valid built-in TsxExtractor");
-            reg.register_file(Arc::new(extractors::js_ts::JavaScriptExtractor))
-                .expect("valid built-in JavaScriptExtractor");
-        }
-        #[cfg(feature = "lang-proto")]
-        reg.register_file(Arc::new(extractors::proto::ProtoExtractor))
-            .expect("valid built-in ProtoExtractor");
-        #[cfg(feature = "lang-html")]
-        reg.register_file(Arc::new(extractors::html::HtmlExtractor))
-            .expect("valid built-in HtmlExtractor");
-        #[cfg(feature = "lang-css")]
-        reg.register_file(Arc::new(extractors::css::CssExtractor))
-            .expect("valid built-in CssExtractor");
-        #[cfg(feature = "docs-md")]
-        reg.register_file(Arc::new(extractors::markdown::MarkdownExtractor))
-            .expect("valid built-in MarkdownExtractor");
-        #[cfg(feature = "docs-yaml")]
-        reg.register_file(Arc::new(extractors::yaml::YamlExtractor))
-            .expect("valid built-in YamlExtractor");
-        #[cfg(feature = "docs-json")]
-        reg.register_file(Arc::new(extractors::json::JsonExtractor))
-            .expect("valid built-in JsonExtractor");
-        #[cfg(feature = "corpus-scip")]
-        reg.register_corpus(Arc::new(extractors::scip::ScipCorpusExtractor::default()))
-            .expect("valid built-in ScipCorpusExtractor");
-        #[cfg(feature = "corpus-manifests")]
-        reg.register_corpus(Arc::new(extractors::manifest::ManifestCorpusExtractor))
-            .expect("valid built-in ManifestCorpusExtractor");
-        #[cfg(feature = "corpus-git")]
-        reg.register_corpus(Arc::new(
-            extractors::git::GitHistoryCorpusExtractor::default(),
-        ))
-        .expect("valid built-in GitHistoryCorpusExtractor");
+    /// Validate and instantiate an [`AdapterManifest`] via [`AdapterFactory`] and register it.
+    pub fn register_manifest(&mut self, manifest: AdapterManifest) -> Result<()> {
+        let adapter = AdapterFactory::from_manifest(manifest)?;
+        self.register_file(adapter)
+    }
 
-        reg
+    /// Dispatch a single file to its highest-priority matching adapter and return unified
+    /// [`FileAnalysis`] (graph + unknown edges + optional complexity).
+    pub fn analyze_file(
+        &self,
+        input: &FileInput<'_>,
+        requested: &[AdapterCapability],
+    ) -> Result<Option<FileAnalysis>> {
+        let Some(ext) = self.match_file(input.rel_path) else {
+            return Ok(None);
+        };
+        ext.analyze(input, requested).map(Some)
     }
 
     pub fn register_file(&mut self, ext: Arc<dyn FileExtractor>) -> Result<()> {

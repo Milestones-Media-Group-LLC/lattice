@@ -224,6 +224,28 @@ pub trait FileExtractor: Send + Sync {
     fn descriptor(&self) -> ServiceDescriptor;
     fn matches(&self, rel_path: &str) -> bool;
     fn extract(&self, input: &FileInput<'_>) -> Result<FileExtraction>;
+
+    fn runtime(&self) -> crate::AdapterRuntime {
+        crate::AdapterRuntime::BuiltinAst
+    }
+
+    fn capabilities(&self) -> Vec<crate::AdapterCapability> {
+        vec![crate::AdapterCapability::Graph]
+    }
+
+    fn analyze(
+        &self,
+        input: &FileInput<'_>,
+        _requested: &[crate::AdapterCapability],
+    ) -> Result<crate::FileAnalysis> {
+        let extraction = self.extract(input)?;
+        Ok(crate::FileAnalysis {
+            extraction,
+            mode: self.runtime(),
+            unknown_edges: Vec::new(),
+            complexity: None,
+        })
+    }
 }
 
 pub trait CorpusExtractor: Send + Sync {

@@ -1,9 +1,12 @@
 #![forbid(unsafe_code)]
 
+pub mod adapter;
+mod adapter_proto;
 pub mod overlay;
 pub mod safe_io;
 pub mod service;
 
+pub use adapter::*;
 pub use overlay::*;
 pub use service::*;
 

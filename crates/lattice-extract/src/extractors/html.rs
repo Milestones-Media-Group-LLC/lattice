@@ -1,43 +1,23 @@
-use anyhow::Result;
-use lattice_core::{
-    EdgeKind, FileExtraction, FileExtractor, FileInput, NodeKind, ServiceDescriptor, ServiceKind,
-};
+use lattice_core::{EdgeKind, NodeKind};
 use tree_sitter::Node as TsNode;
 
-use super::path_has_extension;
 use super::support::{
-    clean_local_web_ref, collapse_whitespace_truncated, run_ts_extractor, TsExtractCtx,
+    clean_local_web_ref, collapse_whitespace_truncated, LanguageSpec, TsExtractCtx,
 };
 
-#[derive(Debug, Default, Clone, Copy)]
-pub struct HtmlExtractor;
-
-impl HtmlExtractor {
-    pub const ID: &'static str = "extractor.ast.html";
-    pub const VERSION: &'static str = "0.1.0";
-}
-
-impl FileExtractor for HtmlExtractor {
-    fn descriptor(&self) -> ServiceDescriptor {
-        ServiceDescriptor {
-            id: Self::ID.to_string(),
-            kind: ServiceKind::Extractor,
-            version: Self::VERSION.to_string(),
-            contract_req: "^1.0".to_string(),
-            priority: 10,
-            capabilities: vec!["html".to_string(), "htm".to_string(), "svg".to_string()],
-        }
-    }
-
-    fn matches(&self, rel_path: &str) -> bool {
-        path_has_extension(rel_path, &["html", "htm", "svg"])
-    }
-
-    fn extract(&self, input: &FileInput<'_>) -> Result<FileExtraction> {
-        let lang = tree_sitter_html::LANGUAGE.into();
-        run_ts_extractor(&lang, "html", Self::ID, Self::VERSION, input, visit_html)
+fn html_spec() -> LanguageSpec {
+    LanguageSpec {
+        id: HtmlExtractor::ID,
+        version: HtmlExtractor::VERSION,
+        language: "html",
+        complexity_lang: "html",
+        extensions: &["html", "htm", "svg"],
+        grammar: || tree_sitter_html::LANGUAGE.into(),
+        visit: visit_html,
     }
 }
+
+crate::impl_ts_extractor!(HtmlExtractor, html_spec, "extractor.ast.html", "0.1.0");
 
 fn has_ext_ci(path: &str, ext: &str) -> bool {
     path.rsplit_once('.')
@@ -185,8 +165,8 @@ fn visit_html(ctx: &mut TsExtractCtx<'_>, node: TsNode<'_>, owner_id: &str, scop
                         id_val.clone(),
                         NodeKind::Module,
                         node,
-                        Some(format!("<{tag_name} id=\"{id_val}\">")),
                     );
+                    ctx.attach_signature(Some(format!("<{tag_name} id=\"{id_val}\">")));
                     child_owner = mod_id;
                     child_scope = Some(id_val);
                 }
@@ -203,8 +183,8 @@ fn visit_html(ctx: &mut TsExtractCtx<'_>, node: TsNode<'_>, owner_id: &str, scop
                             heading,
                             NodeKind::Heading,
                             node,
-                            Some(format!("<{tag_name}>")),
                         );
+                        ctx.attach_signature(Some(format!("<{tag_name}>")));
                     }
                 }
 
@@ -266,7 +246,7 @@ fn visit_html(ctx: &mut TsExtractCtx<'_>, node: TsNode<'_>, owner_id: &str, scop
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lattice_core::{validate_provenance, Confidence};
+    use lattice_core::{validate_provenance, Confidence, FileExtractor, FileInput};
 
     #[test]
     fn html_extractor_parses_document_assets_custom_elements_and_headings() {
