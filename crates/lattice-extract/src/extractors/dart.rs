@@ -1,44 +1,23 @@
-use anyhow::Result;
-use lattice_core::{
-    EdgeKind, FileExtraction, FileExtractor, FileInput, NodeKind, ServiceDescriptor, ServiceKind,
-};
+use lattice_core::{EdgeKind, NodeKind};
 use tree_sitter::Node as TsNode;
 
-use super::path_has_extension;
 use super::support::{
-    find_first_descendant_text, first_child_of_kind_text, last_ident, run_ts_extractor,
-    TsExtractCtx,
+    find_first_descendant_text, first_child_of_kind_text, last_ident, LanguageSpec, TsExtractCtx,
 };
 
-#[derive(Debug, Default, Clone, Copy)]
-pub struct DartExtractor;
-
-impl DartExtractor {
-    pub const ID: &'static str = "extractor.ast.dart";
-    pub const VERSION: &'static str = "0.1.0";
-}
-
-impl FileExtractor for DartExtractor {
-    fn descriptor(&self) -> ServiceDescriptor {
-        ServiceDescriptor {
-            id: Self::ID.to_string(),
-            kind: ServiceKind::Extractor,
-            version: Self::VERSION.to_string(),
-            contract_req: "^1.0".to_string(),
-            priority: 10,
-            capabilities: vec!["dart".to_string()],
-        }
-    }
-
-    fn matches(&self, rel_path: &str) -> bool {
-        path_has_extension(rel_path, &["dart"])
-    }
-
-    fn extract(&self, input: &FileInput<'_>) -> Result<FileExtraction> {
-        let lang = tree_sitter_dart::LANGUAGE.into();
-        run_ts_extractor(&lang, "dart", Self::ID, Self::VERSION, input, visit_dart)
+fn dart_spec() -> LanguageSpec {
+    LanguageSpec {
+        id: DartExtractor::ID,
+        version: DartExtractor::VERSION,
+        language: "dart",
+        complexity_lang: "dart",
+        extensions: &["dart"],
+        grammar: || tree_sitter_dart::LANGUAGE.into(),
+        visit: visit_dart,
     }
 }
+
+crate::impl_ts_extractor!(DartExtractor, dart_spec, "extractor.ast.dart", "0.1.0");
 
 fn visit_dart(ctx: &mut TsExtractCtx<'_>, node: TsNode<'_>, owner_id: &str, scope: Option<&str>) {
     match node.kind() {
@@ -54,8 +33,7 @@ fn visit_dart(ctx: &mut TsExtractCtx<'_>, node: TsNode<'_>, owner_id: &str, scop
                 .or_else(|| first_child_of_kind_text(node, "identifier", ctx.source()))
                 .or_else(|| first_child_of_kind_text(node, "type_identifier", ctx.source()));
             if let Some(name) = name {
-                let id = ctx.add_symbol(owner_id, scope, name.clone(), NodeKind::Class, node, None);
-                // Extract superclass / interfaces inside class header
+                let id = ctx.add_symbol(owner_id, scope, name.clone(), NodeKind::Class, node);
                 let mut c = node.walk();
                 for child in node.named_children(&mut c) {
                     if child.kind() == "superclass" {
@@ -86,7 +64,7 @@ fn visit_dart(ctx: &mut TsExtractCtx<'_>, node: TsNode<'_>, owner_id: &str, scop
                 .filter(|s| !s.is_empty())
                 .or_else(|| first_child_of_kind_text(node, "identifier", ctx.source()));
             if let Some(name) = name {
-                let id = ctx.add_symbol(owner_id, scope, name.clone(), NodeKind::Enum, node, None);
+                let id = ctx.add_symbol(owner_id, scope, name.clone(), NodeKind::Enum, node);
                 ctx.walk_children(node, &id, Some(&name), visit_dart);
                 return;
             }
@@ -103,7 +81,7 @@ fn visit_dart(ctx: &mut TsExtractCtx<'_>, node: TsNode<'_>, owner_id: &str, scop
                 } else {
                     NodeKind::Function
                 };
-                let _ = ctx.add_symbol(owner_id, scope, name, kind, node, None);
+                let _ = ctx.add_symbol(owner_id, scope, name, kind, node);
                 return;
             }
         }

@@ -1,41 +1,21 @@
-use anyhow::Result;
-use lattice_core::{
-    EdgeKind, FileExtraction, FileExtractor, FileInput, NodeKind, ServiceDescriptor, ServiceKind,
-};
+use lattice_core::{EdgeKind, NodeKind};
 use tree_sitter::Node as TsNode;
 
-use super::path_has_extension;
-use super::support::{last_ident, run_ts_extractor, TsExtractCtx};
+use super::support::{last_ident, LanguageSpec, TsExtractCtx};
 
-#[derive(Debug, Default, Clone, Copy)]
-pub struct RustExtractor;
-
-impl RustExtractor {
-    pub const ID: &'static str = "extractor.ast.rust";
-    pub const VERSION: &'static str = "0.1.0";
-}
-
-impl FileExtractor for RustExtractor {
-    fn descriptor(&self) -> ServiceDescriptor {
-        ServiceDescriptor {
-            id: Self::ID.to_string(),
-            kind: ServiceKind::Extractor,
-            version: Self::VERSION.to_string(),
-            contract_req: "^1.0".to_string(),
-            priority: 10,
-            capabilities: vec!["rs".to_string()],
-        }
-    }
-
-    fn matches(&self, rel_path: &str) -> bool {
-        path_has_extension(rel_path, &["rs"])
-    }
-
-    fn extract(&self, input: &FileInput<'_>) -> Result<FileExtraction> {
-        let lang = tree_sitter_rust::LANGUAGE.into();
-        run_ts_extractor(&lang, "rust", Self::ID, Self::VERSION, input, visit_rust)
+fn rust_spec() -> LanguageSpec {
+    LanguageSpec {
+        id: RustExtractor::ID,
+        version: RustExtractor::VERSION,
+        language: "rust",
+        complexity_lang: "rust",
+        extensions: &["rs"],
+        grammar: || tree_sitter_rust::LANGUAGE.into(),
+        visit: visit_rust,
     }
 }
+
+crate::impl_ts_extractor!(RustExtractor, rust_spec, "extractor.ast.rust", "0.1.0");
 
 fn visit_rust(ctx: &mut TsExtractCtx<'_>, node: TsNode<'_>, owner_id: &str, scope: Option<&str>) {
     match node.kind() {
@@ -48,7 +28,7 @@ fn visit_rust(ctx: &mut TsExtractCtx<'_>, node: TsNode<'_>, owner_id: &str, scop
             };
             if let Some(name_node) = node.child_by_field_name("name") {
                 let name = ctx.text(name_node);
-                let id = ctx.add_symbol(owner_id, scope, name.clone(), kind, node, None);
+                let id = ctx.add_symbol(owner_id, scope, name.clone(), kind, node);
                 ctx.walk_children(node, &id, Some(&name), visit_rust);
                 return;
             }
@@ -75,7 +55,7 @@ fn visit_rust(ctx: &mut TsExtractCtx<'_>, node: TsNode<'_>, owner_id: &str, scop
                 } else {
                     NodeKind::Function
                 };
-                let id = ctx.add_symbol(owner_id, scope, name, kind, node, None);
+                let id = ctx.add_symbol(owner_id, scope, name, kind, node);
                 ctx.walk_children(node, &id, scope, visit_rust);
                 return;
             }
@@ -108,7 +88,6 @@ fn extract_rust_imports(stmt: &str) -> Vec<String> {
     if body.is_empty() {
         return Vec::new();
     }
-    // Extract leaf identifiers from `use crate::foo::{Bar, Baz};` or `use std::fs;`
     if let (Some(open), Some(close)) = (body.find('{'), body.rfind('}')) {
         let prefix = body[..open].trim_end_matches("::");
         let inner = &body[open + 1..close];
