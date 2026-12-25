@@ -495,7 +495,7 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 [[package]]
 name = "mmg-public-proto"
 version = "0.1.0"
-source = "git+https://github.com/Milestones-Media-Group-LLC/protos-public.git?rev=01f834cb001a9ddbc305261f3f21347f3aec9206#01f834cb001a9ddbc305261f3f21347f3aec9206"
+source = "git+https://github.com/Milestones-Media-Group-LLC/protos-public.git?rev=eea6eacd658f20f8637a32457ae51476849fe9f7#eea6eacd658f20f8637a32457ae51476849fe9f7"
 dependencies = [
  "prost",
  "serde",

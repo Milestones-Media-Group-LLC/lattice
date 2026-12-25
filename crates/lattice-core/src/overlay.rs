@@ -5,10 +5,14 @@ use std::collections::BTreeSet;
 
 pub const OVERLAY_SCHEMA_VERSION: u32 = mmg_public_proto::GRAPH_OVERLAY_SCHEMA_VERSION;
 pub const MAX_OVERLAY_TEXT_BYTES: usize = 256;
+pub const MAX_OVERLAY_GENERATOR_BYTES: usize = 128;
+pub const MAX_OVERLAY_BRIEFS: usize = 256;
+pub const MAX_OVERLAY_EDGE_PROPOSALS: usize = 512;
 pub const MIN_OVERLAY_CONFIDENCE: f32 = 0.10;
 pub const MAX_OVERLAY_CONFIDENCE: f32 = 0.75;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CommunityBrief {
     pub community_id: usize,
     pub members_sha256: String,
@@ -16,6 +20,7 @@ pub struct CommunityBrief {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SemanticEdgeProposal {
     pub source: String,
     pub target: String,
@@ -28,6 +33,7 @@ pub struct SemanticEdgeProposal {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SemanticOverlay {
     pub schema_version: u32,
     pub generator: String,

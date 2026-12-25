@@ -1,7 +1,8 @@
 use lattice_core::{
     compute_community_members_sha256, CommunityBrief, Confidence, Edge, EdgeKind, GraphSnapshot,
-    NodeKind, SemanticEdgeProposal, SemanticOverlay, MAX_OVERLAY_CONFIDENCE,
-    MAX_OVERLAY_TEXT_BYTES, MIN_OVERLAY_CONFIDENCE, OVERLAY_SCHEMA_VERSION,
+    NodeKind, SemanticEdgeProposal, SemanticOverlay, MAX_OVERLAY_BRIEFS, MAX_OVERLAY_CONFIDENCE,
+    MAX_OVERLAY_EDGE_PROPOSALS, MAX_OVERLAY_GENERATOR_BYTES, MAX_OVERLAY_TEXT_BYTES,
+    MIN_OVERLAY_CONFIDENCE, OVERLAY_SCHEMA_VERSION,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -52,16 +53,23 @@ impl OverlayReport {
         self.rejected_briefs += 1;
         *self.reasons.entry(reason.to_string()).or_insert(0) += 1;
     }
+
+    fn reject_all(&mut self, reason: &str, overlay: &SemanticOverlay) {
+        *self.reasons.entry(reason.to_string()).or_insert(0) += 1;
+        self.rejected_edges = overlay.edge_proposals.len();
+        self.rejected_briefs = overlay.community_briefs.len();
+    }
 }
 
-fn has_unsafe_text(text: &str) -> bool {
+fn has_unsafe_text_with_limit(text: &str, max_bytes: usize) -> bool {
     text.trim().is_empty()
-        || text.len() > MAX_OVERLAY_TEXT_BYTES
+        || text.len() > max_bytes
         || text.chars().any(|c| {
             c.is_control()
                 || matches!(
                     c,
-                    '\u{200B}'
+                    '\u{061C}'
+                        | '\u{200B}'
                         | '\u{200E}'
                         | '\u{200F}'
                         | '\u{202A}'..='\u{202E}'
@@ -70,6 +78,10 @@ fn has_unsafe_text(text: &str) -> bool {
                         | '\u{FEFF}'
                 )
         })
+}
+
+fn has_unsafe_text(text: &str) -> bool {
+    has_unsafe_text_with_limit(text, MAX_OVERLAY_TEXT_BYTES)
 }
 
 fn parse_edge_kind(raw: &str) -> Option<EdgeKind> {
@@ -88,11 +100,13 @@ fn parse_edge_kind(raw: &str) -> Option<EdgeKind> {
 fn collect_snapshot_file_hashes(snapshot: &GraphSnapshot) -> BTreeMap<String, String> {
     let mut hashes = BTreeMap::new();
     for node in &snapshot.nodes {
-        if node.kind != NodeKind::File {
+        if !matches!(node.kind, NodeKind::File | NodeKind::Document) {
             continue;
         }
         if let Some(hash) = node.meta.get("content_hash").and_then(Value::as_str) {
-            hashes.insert(node.source_file.clone(), hash.to_string());
+            if !hash.trim().is_empty() {
+                hashes.insert(node.source_file.clone(), hash.to_string());
+            }
         }
     }
     hashes
@@ -121,10 +135,14 @@ fn check_proposal_basics(
     let Some(relation) = parse_edge_kind(&p.relation) else {
         return Err("invalid_relation");
     };
-    if let Some(expected) = file_hashes.get(&p.source_file) {
-        if expected != &p.file_content_hash {
-            return Err("stale_file_hash");
-        }
+    if p.file_content_hash.trim().is_empty() {
+        return Err("missing_file_hash");
+    }
+    let Some(expected) = file_hashes.get(&p.source_file) else {
+        return Err("unknown_source_file_hash");
+    };
+    if expected != &p.file_content_hash {
+        return Err("stale_file_hash");
     }
     let clamped = p
         .confidence_score
@@ -210,7 +228,8 @@ fn recompute_link_stats(snapshot: &mut GraphSnapshot) {
 }
 
 /// Apply an optional semantic overlay while enforcing `INFERRED`-only epistemic bounds.
-/// Never overwrites `EXTRACTED` edges and rejects stale hashes, dangling nodes, and unsafe text.
+/// Never overwrites deterministic `EXTRACTED` or `INFERRED` edges and fails closed on
+/// missing/stale file hashes, invalid generators, schema caps, dangling nodes, and unsafe text.
 pub fn apply_semantic_overlay(
     snapshot: &mut GraphSnapshot,
     overlay: &SemanticOverlay,
@@ -218,12 +237,19 @@ pub fn apply_semantic_overlay(
 ) -> OverlayReport {
     let mut report = OverlayReport::default();
     if overlay.schema_version != OVERLAY_SCHEMA_VERSION {
-        *report
-            .reasons
-            .entry("unsupported_schema_version".into())
-            .or_insert(0) += 1;
-        report.rejected_edges = overlay.edge_proposals.len();
-        report.rejected_briefs = overlay.community_briefs.len();
+        report.reject_all("unsupported_schema_version", overlay);
+        return report;
+    }
+    if has_unsafe_text_with_limit(&overlay.generator, MAX_OVERLAY_GENERATOR_BYTES) {
+        report.reject_all("invalid_generator", overlay);
+        return report;
+    }
+    if overlay.community_briefs.len() > MAX_OVERLAY_BRIEFS {
+        report.reject_all("too_many_community_briefs", overlay);
+        return report;
+    }
+    if overlay.edge_proposals.len() > MAX_OVERLAY_EDGE_PROPOSALS {
+        report.reject_all("too_many_edge_proposals", overlay);
         return report;
     }
 
@@ -235,13 +261,23 @@ pub fn apply_semantic_overlay(
     apply_briefs(snapshot, &overlay.community_briefs, &mut report);
 
     let node_ids: BTreeSet<&str> = snapshot.nodes.iter().map(|n| n.id.as_str()).collect();
-    let mut extracted_triples: BTreeSet<(String, String, EdgeKind)> = snapshot
+    let extracted_triples: BTreeSet<(String, String, EdgeKind)> = snapshot
         .links
         .iter()
         .filter(|e| e.confidence == Confidence::Extracted)
         .map(|e| (e.source.clone(), e.target.clone(), e.relation))
         .collect();
+    let deterministic_inferred_triples: BTreeSet<(String, String, EdgeKind)> = snapshot
+        .links
+        .iter()
+        .filter(|e| {
+            e.confidence == Confidence::Inferred
+                && e.meta.get("provenance").and_then(Value::as_str) != Some("assisted_overlay")
+        })
+        .map(|e| (e.source.clone(), e.target.clone(), e.relation))
+        .collect();
 
+    let generator = overlay.generator.trim();
     for proposal in &overlay.edge_proposals {
         let (relation, clamped_score) =
             match check_proposal_basics(proposal, &node_ids, &file_hashes) {
@@ -256,16 +292,20 @@ pub fn apply_semantic_overlay(
             report.reject_edge("extracted_edge_protected");
             continue;
         }
+        if deterministic_inferred_triples.contains(&key) {
+            report.reject_edge("deterministic_edge_protected");
+            continue;
+        }
         let mut meta = BTreeMap::new();
         meta.insert("provenance".to_string(), json!("assisted_overlay"));
         meta.insert("rationale".to_string(), json!(proposal.rationale.trim()));
-        meta.insert("generator".to_string(), json!(overlay.generator));
+        meta.insert("generator".to_string(), json!(generator));
         snapshot
             .links
             .retain(|e| !(e.source == key.0 && e.target == key.1 && e.relation == key.2));
         snapshot.links.push(Edge {
-            source: key.0.clone(),
-            target: key.1.clone(),
+            source: key.0,
+            target: key.1,
             relation,
             confidence: Confidence::Inferred,
             confidence_score: clamped_score,
@@ -273,7 +313,6 @@ pub fn apply_semantic_overlay(
             line: proposal.line,
             meta,
         });
-        extracted_triples.remove(&key);
         report.accepted_edges += 1;
     }
 
@@ -343,7 +382,7 @@ pub fn export_blindspot_dossier(
     });
 
     for comm in comms.into_iter().take(max_items) {
-        let mut sample_nodes: Vec<String> = comm.node_ids.iter().cloned().collect();
+        let mut sample_nodes: Vec<String> = comm.node_ids.to_vec();
         sample_nodes.sort();
         sample_nodes.truncate(6);
         dossier.unlabeled_communities.push(BlindspotCommunity {
@@ -583,5 +622,85 @@ mod tests {
         assert_eq!(d1.unlabeled_communities.len(), 1);
         let tiny = export_blindspot_dossier(&snap, 5, 16);
         assert!(tiny.ambiguous_edges.is_empty());
+    }
+
+    #[test]
+    fn overlay_fails_closed_on_missing_or_unknown_file_hash_and_protects_deterministic_inferred() {
+        let mut snap = sample_snapshot();
+        snap.links.push(Edge {
+            source: "file:a.rs".into(),
+            target: "file:c.rs".into(),
+            relation: EdgeKind::References,
+            confidence: Confidence::Inferred,
+            confidence_score: 0.70,
+            source_file: "a.rs".into(),
+            line: 2,
+            meta: BTreeMap::new(),
+        });
+        let overlay = SemanticOverlay {
+            schema_version: OVERLAY_SCHEMA_VERSION,
+            generator: "test".into(),
+            community_briefs: vec![],
+            edge_proposals: vec![
+                SemanticEdgeProposal {
+                    source: "file:a.rs".into(),
+                    target: "file:c.rs".into(),
+                    relation: "calls".into(),
+                    confidence_score: 0.6,
+                    source_file: "b.rs".into(), // b.rs has no content_hash in sample_snapshot
+                    line: 2,
+                    file_content_hash: "a".repeat(64),
+                    rationale: "unhashed file must fail closed".into(),
+                },
+                SemanticEdgeProposal {
+                    source: "file:a.rs".into(),
+                    target: "file:c.rs".into(),
+                    relation: "references".into(),
+                    confidence_score: 0.75,
+                    source_file: "a.rs".into(),
+                    line: 2,
+                    file_content_hash: "a".repeat(64),
+                    rationale: "must not overwrite deterministic inferred edge".into(),
+                },
+                SemanticEdgeProposal {
+                    source: "file:a.rs".into(),
+                    target: "file:c.rs".into(),
+                    relation: "calls".into(),
+                    confidence_score: 0.6,
+                    source_file: "a.rs".into(),
+                    line: 2,
+                    file_content_hash: String::new(),
+                    rationale: "empty hash must fail closed".into(),
+                },
+            ],
+        };
+        let report = apply_semantic_overlay(&mut snap, &overlay, &BTreeMap::new());
+        assert_eq!(report.accepted_edges, 0);
+        assert_eq!(report.rejected_edges, 3);
+        assert_eq!(report.reasons.get("unknown_source_file_hash"), Some(&1));
+        assert_eq!(report.reasons.get("deterministic_edge_protected"), Some(&1));
+        assert_eq!(report.reasons.get("missing_file_hash"), Some(&1));
+    }
+
+    #[test]
+    fn overlay_rejects_invalid_generator_and_arabic_letter_mark() {
+        let mut snap = sample_snapshot();
+        let bad_gen = SemanticOverlay {
+            schema_version: OVERLAY_SCHEMA_VERSION,
+            generator: "bad\u{061C}gen".into(),
+            community_briefs: vec![],
+            edge_proposals: vec![],
+        };
+        let r = apply_semantic_overlay(&mut snap, &bad_gen, &BTreeMap::new());
+        assert_eq!(r.reasons.get("invalid_generator"), Some(&1));
+
+        let empty_gen = SemanticOverlay {
+            schema_version: OVERLAY_SCHEMA_VERSION,
+            generator: "   ".into(),
+            community_briefs: vec![],
+            edge_proposals: vec![],
+        };
+        let r2 = apply_semantic_overlay(&mut snap, &empty_gen, &BTreeMap::new());
+        assert_eq!(r2.reasons.get("invalid_generator"), Some(&1));
     }
 }
