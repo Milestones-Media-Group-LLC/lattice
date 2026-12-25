@@ -1,4 +1,4 @@
-//! Integration tests for the self-contained `lattice-lang-go` MFE crate.
+//! Integration tests for the self-contained `lattice-lang-go` language package crate.
 
 use lattice_core::{
     AdapterCapability, EdgeKind, FileExtractor, FileInput, LanguagePackage, NodeKind,
@@ -34,7 +34,7 @@ func normalizeCents(v int) int {
 "#;
 
 #[test]
-fn go_mfe_bundles_fingerprint_and_extracts_symbols_calls_and_unknown_edges() {
+fn go_package_bundles_fingerprint_and_extracts_symbols_calls_and_unknown_edges() {
     let fp = GoLanguagePackage.fingerprint().expect("go fingerprint");
     assert_eq!(fp.language, "go");
     assert!(fp.extensions.iter().any(|e| e == "go"));

@@ -1,4 +1,4 @@
-//! Self-contained Protobuf Tier-1 AST Language MFE (`lattice-lang-proto`).
+//! Self-contained Protobuf Tier-1 AST language package (`lattice-lang-proto`).
 #![forbid(unsafe_code)]
 
 use lattice_core::{EdgeKind, FileExtractor, LanguagePackage, NodeKind};
@@ -12,7 +12,7 @@ pub fn language() -> lattice_ts_spine::tree_sitter::Language {
     tree_sitter_proto::LANGUAGE.into()
 }
 
-/// Self-contained Protobuf [`LanguagePackage`] MFE descriptor.
+/// Self-contained Protobuf [`LanguagePackage`] package descriptor.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct ProtoLanguagePackage;
 

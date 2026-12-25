@@ -1,5 +1,5 @@
 //! Canonical built-in [`LanguageFingerprint`] definitions and [`LanguageProfile`] parser
-//! specifications loaded from each language MFE (`languages/lattice-lang-<name>/fingerprint.textproto`)
+//! specifications loaded from each language language package (`languages/lattice-lang-<name>/fingerprint.textproto`)
 //! and each Tier-3 pack (`languages/packs/<name>/fingerprint.textproto`).
 
 use lattice_core::{
@@ -9,7 +9,7 @@ use lattice_core::{
 use std::sync::OnceLock;
 
 const BUILTIN_TEXTPROTOS: &[(&str, &str)] = &[
-    // Tier-1 AST Language MFEs (each owns its canonical fingerprint.textproto)
+    // Tier-1 AST language packages (each owns its canonical fingerprint.textproto)
     (
         "rust",
         include_str!("../../../../languages/lattice-lang-rust/fingerprint.textproto"),
@@ -34,7 +34,7 @@ const BUILTIN_TEXTPROTOS: &[(&str, &str)] = &[
         "css",
         include_str!("../../../../languages/lattice-lang-css/fingerprint.textproto"),
     ),
-    // Tier-3 .textproto Packs (self-contained folders ready to graduate in-place to Tier-1 MFEs)
+    // Tier-3 .textproto Packs (self-contained folders ready to graduate in-place to Tier-1 language crates)
     (
         "xml",
         include_str!("../../../../languages/packs/xml/fingerprint.textproto"),

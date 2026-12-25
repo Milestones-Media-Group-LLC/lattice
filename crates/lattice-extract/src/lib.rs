@@ -87,7 +87,7 @@ impl ExtractorRegistry {
         self.register_file(adapter)
     }
 
-    /// Mount all extractors exported by a self-contained [`lattice_core::LanguagePackage`] MFE.
+    /// Mount all extractors exported by a self-contained [`lattice_core::LanguagePackage`] language package.
     pub fn register_language_package(
         &mut self,
         pkg: &dyn lattice_core::LanguagePackage,

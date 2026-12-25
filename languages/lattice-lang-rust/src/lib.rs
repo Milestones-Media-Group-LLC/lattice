@@ -1,4 +1,4 @@
-//! Self-contained Rust Tier-1 AST Language MFE (`lattice-lang-rust`).
+//! Self-contained Rust Tier-1 AST language package (`lattice-lang-rust`).
 #![forbid(unsafe_code)]
 
 use lattice_core::{EdgeKind, FileExtractor, LanguageFingerprint, LanguagePackage, NodeKind};
@@ -13,7 +13,7 @@ pub fn language() -> lattice_ts_spine::tree_sitter::Language {
     tree_sitter_rust::LANGUAGE.into()
 }
 
-/// Self-contained Rust [`LanguagePackage`] MFE descriptor.
+/// Self-contained Rust [`LanguagePackage`] package descriptor.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct RustLanguagePackage;
 

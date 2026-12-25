@@ -1,4 +1,4 @@
-//! Self-contained JavaScript/TypeScript/TSX Tier-1 AST Language MFE (`lattice-lang-js-ts`).
+//! Self-contained JavaScript/TypeScript/TSX Tier-1 AST language package (`lattice-lang-js-ts`).
 #![forbid(unsafe_code)]
 
 use lattice_core::{EdgeKind, FileExtractor, LanguageFingerprint, LanguagePackage, NodeKind};
@@ -23,7 +23,7 @@ pub fn language_javascript() -> lattice_ts_spine::tree_sitter::Language {
     tree_sitter_javascript::LANGUAGE.into()
 }
 
-/// Self-contained JS/TS/TSX [`LanguagePackage`] MFE descriptor.
+/// Self-contained JS/TS/TSX [`LanguagePackage`] package descriptor.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct JsTsLanguagePackage;
 

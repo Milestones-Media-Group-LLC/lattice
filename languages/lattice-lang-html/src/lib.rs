@@ -1,4 +1,4 @@
-//! Self-contained HTML/SVG Tier-1 AST Language MFE (`lattice-lang-html`).
+//! Self-contained HTML/SVG Tier-1 AST language package (`lattice-lang-html`).
 #![forbid(unsafe_code)]
 
 use lattice_core::{EdgeKind, FileExtractor, LanguagePackage, NodeKind};

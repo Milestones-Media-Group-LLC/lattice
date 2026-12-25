@@ -1,5 +1,5 @@
 //! Host-shell extractor re-exports mounting self-contained `languages/lattice-lang-*`
-//! Tier-1 MFE crates alongside document, corpus, subprocess, and Tier-3 generic adapters.
+//! Tier-1 language crates alongside document, corpus, subprocess, and Tier-3 generic adapters.
 
 #[cfg(feature = "ast-core")]
 pub mod complexity {

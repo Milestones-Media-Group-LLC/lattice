@@ -1,5 +1,5 @@
 //! Bounded Tree-sitter parsing and iterative AST walking for library consumers,
-//! delegating to `lattice-ts-spine` and the enabled `languages/lattice-lang-*` MFE crates.
+//! delegating to `lattice-ts-spine` and the enabled `languages/lattice-lang-*` crates.
 pub use lattice_ts_spine::{
     parse_with_grammar, parse_with_grammar_limit, tree_sitter, walk, walk_tree, AstError,
     WalkLimits, WalkStats, MAX_AST_DEPTH, MAX_AST_VISITED, MAX_PARSE_BYTES,
@@ -117,7 +117,7 @@ impl Lang {
         }
     }
 
-    /// The compiled Tree-sitter grammar provided by the corresponding language MFE crate.
+    /// The compiled Tree-sitter grammar provided by the corresponding language package crate.
     pub fn language(self) -> tree_sitter::Language {
         match self {
             #[cfg(feature = "lang-rust")]

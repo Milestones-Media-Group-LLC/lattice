@@ -1,4 +1,4 @@
-//! Self-contained CSS Tier-1 AST Language MFE (`lattice-lang-css`).
+//! Self-contained CSS Tier-1 AST language package (`lattice-lang-css`).
 #![forbid(unsafe_code)]
 
 use lattice_core::{EdgeKind, FileExtractor, LanguageFingerprint, LanguagePackage, NodeKind};

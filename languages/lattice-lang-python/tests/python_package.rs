@@ -1,4 +1,4 @@
-//! Integration tests for the self-contained `lattice-lang-python` MFE crate.
+//! Integration tests for the self-contained `lattice-lang-python` language package crate.
 
 use lattice_core::{
     AdapterCapability, EdgeKind, FileExtractor, FileInput, LanguagePackage, NodeKind,
@@ -24,7 +24,7 @@ def normalize_cents(v: int) -> int:
 "#;
 
 #[test]
-fn python_mfe_bundles_fingerprint_and_extracts_heritage_calls_and_catches() {
+fn python_package_bundles_fingerprint_and_extracts_heritage_calls_and_catches() {
     let fp = PythonLanguagePackage
         .fingerprint()
         .expect("python fingerprint");

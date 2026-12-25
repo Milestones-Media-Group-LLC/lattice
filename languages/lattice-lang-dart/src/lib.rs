@@ -1,4 +1,4 @@
-//! Self-contained Dart 3 / Flutter Tier-1 AST Language MFE (`lattice-lang-dart`).
+//! Self-contained Dart 3 / Flutter Tier-1 AST language package (`lattice-lang-dart`).
 //!
 //! Extracts classes, sealed/base/final/mixin classes, enums, extensions, extension types,
 //! typedefs, top-level functions, class methods, constructors, factory constructors, getters,
@@ -21,7 +21,7 @@ pub fn language() -> lattice_ts_spine::tree_sitter::Language {
     tree_sitter_dart::LANGUAGE.into()
 }
 
-/// Self-contained Dart [`LanguagePackage`] MFE descriptor.
+/// Self-contained Dart [`LanguagePackage`] package descriptor.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct DartLanguagePackage;
 

@@ -1,4 +1,4 @@
-//! Integration tests for the self-contained `lattice-lang-dart` MFE crate.
+//! Integration tests for the self-contained `lattice-lang-dart` language package crate.
 
 use lattice_core::{
     AdapterCapability, EdgeKind, FileAnalysis, FileExtractor, FileInput, LanguagePackage, NodeKind,
@@ -59,7 +59,7 @@ fn analyze_sample() -> FileAnalysis {
 }
 
 #[test]
-fn dart_mfe_bundles_fingerprint_and_extracts_directives() {
+fn dart_package_bundles_fingerprint_and_extracts_directives() {
     let fp = DartLanguagePackage.fingerprint().expect("dart fingerprint");
     assert_eq!(fp.language, "dart");
     assert!(fp.extensions.iter().any(|e| e == "dart"));
@@ -75,7 +75,7 @@ fn dart_mfe_bundles_fingerprint_and_extracts_directives() {
 }
 
 #[test]
-fn dart_mfe_extracts_dart3_symbols_and_heritage() {
+fn dart_package_extracts_dart3_symbols_and_heritage() {
     let ext = analyze_sample().extraction;
     let labels: Vec<&str> = ext.nodes.iter().map(|n| n.label.as_str()).collect();
     for expected in [
@@ -115,7 +115,7 @@ fn dart_mfe_extracts_dart3_symbols_and_heritage() {
 }
 
 #[test]
-fn dart_mfe_attributes_all_calls_to_enclosing_callables() {
+fn dart_package_attributes_all_calls_to_enclosing_callables() {
     let ext = analyze_sample().extraction;
     let file_id = "file:lib/order_ledger.dart";
     let ledger = ext

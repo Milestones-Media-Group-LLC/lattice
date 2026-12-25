@@ -1,4 +1,4 @@
-//! Integration tests for the self-contained `lattice-lang-js-ts` MFE crate.
+//! Integration tests for the self-contained `lattice-lang-js-ts` language package crate.
 
 use lattice_core::{
     AdapterCapability, EdgeKind, FileExtractor, FileInput, LanguagePackage, NodeKind,
@@ -28,7 +28,7 @@ export function normalizeCents(v: number): number {
 "#;
 
 #[test]
-fn js_ts_mfe_bundles_fingerprint_and_covers_ts_tsx_and_js() {
+fn js_ts_package_bundles_fingerprint_and_covers_ts_tsx_and_js() {
     let fp = JsTsLanguagePackage
         .fingerprint()
         .expect("typescript fingerprint");
