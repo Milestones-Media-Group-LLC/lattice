@@ -340,7 +340,24 @@ impl McpToolModule for QueryToolsModule {
                 let report = engine
                     .explain(sym)
                     .ok_or_else(|| anyhow!("symbol '{sym}' not found in graph"))?;
-                Ok(serde_json::to_value(report)?)
+                let mut value = serde_json::to_value(report)?;
+                if let (Some(cid), Some(briefs), Some(obj)) = (
+                    value
+                        .get("node")
+                        .and_then(|n| n.get("community"))
+                        .and_then(Value::as_u64),
+                    engine
+                        .snapshot()
+                        .extensions
+                        .get("community_briefs")
+                        .and_then(Value::as_object),
+                    value.as_object_mut(),
+                ) {
+                    if let Some(brief) = briefs.get(&cid.to_string()) {
+                        obj.insert("assisted_brief".to_string(), brief.clone());
+                    }
+                }
+                Ok(value)
             }
             "lattice_callers" => {
                 let sym = req_str(args, "symbol")?;
@@ -374,7 +391,28 @@ impl McpToolModule for QueryToolsModule {
                 let path = engine.shortest_path(from, to);
                 Ok(json!({ "from": from, "to": to, "path": path }))
             }
-            "lattice_communities" => Ok(json!({ "communities": engine.snapshot().communities })),
+            "lattice_communities" => {
+                let briefs = engine
+                    .snapshot()
+                    .extensions
+                    .get("community_briefs")
+                    .and_then(Value::as_object);
+                let communities: Vec<Value> = engine
+                    .snapshot()
+                    .communities
+                    .iter()
+                    .map(|c| {
+                        let mut v = serde_json::to_value(c).unwrap_or(Value::Null);
+                        if let (Some(map), Some(obj)) = (briefs, v.as_object_mut()) {
+                            if let Some(brief) = map.get(&c.id.to_string()) {
+                                obj.insert("assisted_brief".to_string(), brief.clone());
+                            }
+                        }
+                        v
+                    })
+                    .collect();
+                Ok(json!({ "communities": communities }))
+            }
             "lattice_god_nodes" => Ok(json!({ "god_nodes": engine.snapshot().god_nodes })),
             "lattice_cycles" => Ok(json!({ "import_cycles": engine.snapshot().import_cycles })),
             _ => Err(anyhow!("unknown tool '{name}' in QueryToolsModule")),
