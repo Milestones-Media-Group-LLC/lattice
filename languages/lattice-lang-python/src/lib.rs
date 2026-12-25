@@ -1,4 +1,4 @@
-//! Self-contained Python Tier-1 AST Language MFE (`lattice-lang-python`).
+//! Self-contained Python Tier-1 AST language package (`lattice-lang-python`).
 #![forbid(unsafe_code)]
 
 use lattice_core::{EdgeKind, FileExtractor, LanguageFingerprint, LanguagePackage, NodeKind};
@@ -13,7 +13,7 @@ pub fn language() -> lattice_ts_spine::tree_sitter::Language {
     tree_sitter_python::LANGUAGE.into()
 }
 
-/// Self-contained Python [`LanguagePackage`] MFE descriptor.
+/// Self-contained Python [`LanguagePackage`] package descriptor.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct PythonLanguagePackage;
 

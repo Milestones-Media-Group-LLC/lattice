@@ -1,4 +1,4 @@
-//! Self-contained Go Tier-1 AST Language MFE (`lattice-lang-go`).
+//! Self-contained Go Tier-1 AST language package (`lattice-lang-go`).
 #![forbid(unsafe_code)]
 
 use lattice_core::{EdgeKind, FileExtractor, LanguageFingerprint, LanguagePackage, NodeKind};
@@ -13,7 +13,7 @@ pub fn language() -> lattice_ts_spine::tree_sitter::Language {
     tree_sitter_go::LANGUAGE.into()
 }
 
-/// Self-contained Go [`LanguagePackage`] MFE descriptor.
+/// Self-contained Go [`LanguagePackage`] package descriptor.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct GoLanguagePackage;
 

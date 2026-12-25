@@ -1,4 +1,4 @@
-//! Core MFE contracts: [`SpineAdapter`] (unified [`FileExtractor`] wrapper over any
+//! Core language-package contracts: [`SpineAdapter`] (unified [`FileExtractor`] wrapper over any
 //! [`SyntaxStrategy`]) and [`LanguagePackage`] (self-contained language micro-package contract).
 
 use crate::{
@@ -8,7 +8,7 @@ use crate::{
 use anyhow::Result;
 use std::sync::Arc;
 
-/// Self-contained MFE contract implemented by every Tier-1 AST language crate
+/// Self-contained language package contract implemented by every Tier-1 AST language crate
 /// (`languages/lattice-lang-*`) and third-party language package.
 ///
 /// Each language package depends only on `lattice-core` (plus its own optional grammar crate)
@@ -28,7 +28,7 @@ pub trait LanguagePackage: Send + Sync {
 
 /// Single unified [`FileExtractor`] implementation wrapping any [`SyntaxStrategy`].
 ///
-/// Built-in AST language MFEs, external subprocess plugins, and the generic polyglot fallback
+/// Built-in AST language packages, external subprocess plugins, and the generic polyglot fallback
 /// all run through `SpineAdapter<S>` so every tier shares preflight validation, provenance
 /// checks, epistemic confidence caps, and deterministic ordering.
 #[derive(Debug, Clone)]

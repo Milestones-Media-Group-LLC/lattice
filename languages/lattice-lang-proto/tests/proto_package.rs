@@ -1,4 +1,4 @@
-//! Integration tests for the self-contained `lattice-lang-proto` MFE crate.
+//! Integration tests for the self-contained `lattice-lang-proto` language package crate.
 
 use lattice_core::{
     AdapterCapability, EdgeKind, FileExtractor, FileInput, LanguagePackage, NodeKind,
@@ -26,7 +26,7 @@ service LedgerService {
 "#;
 
 #[test]
-fn proto_mfe_extracts_messages_enums_services_rpcs_imports_and_any_markers() {
+fn proto_package_extracts_messages_enums_services_rpcs_imports_and_any_markers() {
     assert_eq!(ProtoLanguagePackage.language(), "protobuf");
     assert_eq!(ProtoLanguagePackage.extractors().len(), 1);
 

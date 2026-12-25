@@ -1,4 +1,4 @@
-//! Integration tests for the self-contained `lattice-lang-rust` MFE crate.
+//! Integration tests for the self-contained `lattice-lang-rust` language package crate.
 
 use lattice_core::{
     AdapterCapability, EdgeKind, FileExtractor, FileInput, LanguagePackage, NodeKind,
@@ -29,7 +29,7 @@ pub fn normalize_cents(v: i64) -> i64 {
 "#;
 
 #[test]
-fn rust_mfe_bundles_fingerprint_and_extracts_symbols_and_edges() {
+fn rust_package_bundles_fingerprint_and_extracts_symbols_and_edges() {
     let fp = RustLanguagePackage.fingerprint().expect("rust fingerprint");
     assert_eq!(fp.language, "rust");
     assert!(fp.extensions.iter().any(|e| e == "rs"));

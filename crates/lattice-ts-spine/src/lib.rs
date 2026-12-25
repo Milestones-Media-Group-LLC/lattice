@@ -1,6 +1,6 @@
 //! Shared bounded Tree-sitter parsing, iterative AST walking, complexity collection,
 //! conservative unknown-edge scanning, and [`TreeSitterStrategy`] spine used by every
-//! self-contained `languages/lattice-lang-*` MFE crate.
+//! self-contained `languages/lattice-lang-*` language package crate.
 //!
 //! Depends strictly on `lattice-core` + `tree-sitter` with zero language-grammar coupling.
 #![forbid(unsafe_code)]
