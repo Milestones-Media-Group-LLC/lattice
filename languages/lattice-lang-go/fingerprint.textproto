@@ -1,0 +1,70 @@
+# proto-file: mmg/graph/v1/fingerprint.proto
+# proto-message: mmg.graph.v1.LanguageFingerprint
+
+schema_version: 1
+language: "go"
+extensions: "go"
+ridges {
+  kind: RIDGE_KIND_LEXICAL_KEYWORDS
+  precision_weight: 1.5
+  features { key: "func" weight: 0.9 }
+  features { key: "package" weight: 0.9 }
+  features { key: "defer" weight: 0.9 }
+  features { key: "chan" weight: 0.8 }
+  features { key: "range" weight: 0.8 }
+  features { key: "struct" weight: 0.5 }
+  features { key: "interface" weight: 0.6 }
+  features { key: "nil" weight: 0.6 }
+}
+ridges {
+  kind: RIDGE_KIND_OPERATOR_BIGRAMS
+  precision_weight: 1.2
+  features { key: ":=" weight: 0.95 }
+  features { key: "<-" weight: 0.8 }
+  features { key: "!=" weight: 0.4 }
+}
+ridges {
+  kind: RIDGE_KIND_STRUCTURAL_GEOMETRY
+  precision_weight: 1.0
+  features { key: "semi_low" weight: 0.9 }
+  features { key: "braces" weight: 0.9 }
+  features { key: "c_comment" weight: 0.8 }
+}
+ridges {
+  kind: RIDGE_KIND_DECLARATION_SYNTAX
+  precision_weight: 1.3
+  features { key: "decl_func" weight: 0.9 }
+  features { key: "type_struct" weight: 0.9 }
+  features { key: "param_name_type" weight: 0.9 }
+}
+ridges {
+  kind: RIDGE_KIND_IMPORT_ERROR_IDIOMS
+  precision_weight: 1.1
+  features { key: "imp_import" weight: 0.8 }
+  features { key: "err_go_nil" weight: 0.95 }
+}
+profile {
+  comment_style: COMMENT_STYLE_C_STYLE
+  string_style: STRING_DELIMITER_STYLE_BACKTICK_RAW
+  block_style: BLOCK_DELIMITER_STYLE_BRACES
+  param_style: PARAM_SYNTAX_STYLE_NAME_TYPE
+  fn_keywords: "func"
+  type_keywords: "struct"
+  type_keywords: "interface"
+  import_prefixes: "import "
+}
+tie_breakers {
+  id: "go-vs-modern"
+  competitor_languages: "rust"
+  competitor_languages: "swift"
+  competitor_languages: "typescript"
+  any_patterns: " := "
+  any_patterns: "if err != nil"
+  any_patterns: "defer "
+  any_patterns: "func ("
+  any_patterns: "chan "
+  forbidden_patterns: "fn "
+  forbidden_patterns: "impl "
+  forbidden_patterns: "guard let "
+  boost: 0.32
+}

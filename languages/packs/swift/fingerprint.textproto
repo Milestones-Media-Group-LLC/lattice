@@ -1,0 +1,77 @@
+# proto-file: mmg/graph/v1/fingerprint.proto
+# proto-message: mmg.graph.v1.LanguageFingerprint
+
+schema_version: 1
+language: "swift"
+extensions: "swift"
+shebang_interpreters: "swift"
+ridges {
+  kind: RIDGE_KIND_LEXICAL_KEYWORDS
+  precision_weight: 1.5
+  features { key: "func" weight: 0.85 }
+  features { key: "guard" weight: 0.95 }
+  features { key: "protocol" weight: 0.9 }
+  features { key: "let" weight: 0.6 }
+  features { key: "var" weight: 0.6 }
+  features { key: "struct" weight: 0.6 }
+  features { key: "foundation" weight: 0.9 }
+  features { key: "in" weight: 0.4 }
+}
+ridges {
+  kind: RIDGE_KIND_OPERATOR_BIGRAMS
+  precision_weight: 1.2
+  features { key: "->" weight: 0.9 }
+  features { key: "?." weight: 0.6 }
+  features { key: "??" weight: 0.7 }
+}
+ridges {
+  kind: RIDGE_KIND_STRUCTURAL_GEOMETRY
+  precision_weight: 1.1
+  features { key: "semi_low" weight: 0.9 }
+  features { key: "braces" weight: 0.9 }
+  features { key: "c_comment" weight: 0.8 }
+  features { key: "colon_type" weight: 0.9 }
+}
+ridges {
+  kind: RIDGE_KIND_DECLARATION_SYNTAX
+  precision_weight: 1.4
+  features { key: "decl_func" weight: 0.85 }
+  features { key: "ret_arrow" weight: 0.9 }
+  features { key: "param_colon" weight: 0.9 }
+}
+ridges {
+  kind: RIDGE_KIND_IMPORT_ERROR_IDIOMS
+  precision_weight: 1.1
+  features { key: "imp_import" weight: 0.7 }
+  features { key: "err_do_catch" weight: 0.95 }
+  features { key: "err_catch" weight: 0.7 }
+}
+profile {
+  comment_style: COMMENT_STYLE_C_STYLE
+  string_style: STRING_DELIMITER_STYLE_TRIPLE_QUOTED
+  block_style: BLOCK_DELIMITER_STYLE_BRACES
+  param_style: PARAM_SYNTAX_STYLE_NAME_COLON_TYPE
+  catch_keywords: "catch"
+  fn_keywords: "func"
+  type_keywords: "struct"
+  type_keywords: "class"
+  type_keywords: "enum"
+  type_keywords: "protocol"
+  import_prefixes: "import "
+}
+tie_breakers {
+  id: "swift-vs-modern"
+  competitor_languages: "kotlin"
+  competitor_languages: "rust"
+  competitor_languages: "typescript"
+  any_patterns: "guard let "
+  any_patterns: "if let "
+  any_patterns: "protocol "
+  any_patterns: "mutating func "
+  any_patterns: "import Foundation"
+  any_patterns: "func "
+  forbidden_patterns: "fn "
+  forbidden_patterns: "fun "
+  forbidden_patterns: "impl "
+  boost: 0.3
+}

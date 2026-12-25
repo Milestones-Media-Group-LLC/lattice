@@ -101,7 +101,17 @@ impl GraphIndex {
                     .push(f_id);
             }
 
-            raw_nodes.extend(ext.nodes.iter().cloned());
+            for node in &ext.nodes {
+                let mut node = node.clone();
+                if matches!(node.kind, NodeKind::File | NodeKind::Document)
+                    && !ext.content_hash.trim().is_empty()
+                {
+                    node.meta
+                        .entry("content_hash".to_string())
+                        .or_insert_with(|| serde_json::Value::String(ext.content_hash.clone()));
+                }
+                raw_nodes.push(node);
+            }
         }
 
         let mut unique_file_by_suffix: HashMap<String, UniqueSlot> =
