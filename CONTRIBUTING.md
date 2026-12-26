@@ -38,7 +38,7 @@ All 7 workspace crates live under `crates/` in a strict upward-only DAG (see [`C
 | `L1` | `lattice-graph` | [`crates/lattice-graph`](crates/lattice-graph/Cargo.toml) | `GraphPipeline`, `RefResolver`s, `ClusteringStrategy`, `AnalysisPass`es, `SemanticIndex`, `SnapshotDiffStrategy`, and `QueryEngine` |
 | `L1` | `lattice-report` | [`crates/lattice-report`](crates/lattice-report/Cargo.toml) | `ExporterRegistry` (`json`, `markdown`, `html`, `obsidian`, `graphml`, `cypher`, `mermaid`) and zero-CDN Shadow-DOM `graph.html` |
 | `L1` | `lattice-mcp` | [`crates/lattice-mcp`](crates/lattice-mcp/Cargo.toml) | Pure JSON-RPC 2.0 `McpServer` (`stdio` + HTTP/SSE) and `McpToolModule` trait |
-| `L2` | `lattice-app` | [`crates/lattice-app`](crates/lattice-app/Cargo.toml) | Composition host (`LatticeApp`, `CachedGraphHost`, `federation`, `watch`/`watch_adaptive`, `scip_runner`, `pr_impact`, 9 `McpToolModule`s, `verify_context`) |
+| `L2` | `lattice-app` | [`crates/lattice-app`](crates/lattice-app/Cargo.toml) | Composition host (`LatticeApp`, `CachedGraphHost`, `federation`, `watch`, `scip_runner`, `pr_impact`, 9 `McpToolModule`s, `verify_context`) |
 | `L2` | `lattice-cli` | [`crates/lattice-cli`](crates/lattice-cli/Cargo.toml) | Thin `clap` CLI binary (`lattice`) |
 
 > **Hygiene note:** Keep temporary scripts, benchmarks, and experimental graphs inside `.scratch/` or `.lattice/` (both gitignored)—never commit scratch files in the repo root or crate directories.

@@ -1,9 +1,9 @@
 use anyhow::{Context, Result};
 use ignore::WalkBuilder;
 use lattice_core::{
-    file_node_id, normalize_rel, sha256_hex, symbol_node_id, validate_provenance, Confidence,
-    CorpusExtractor, Edge, EdgeKind, FileExtraction, Node, NodeKind, PendingRef, ServiceDescriptor,
-    ServiceKind,
+    file_node_id, normalize_rel, safe_io, sha256_hex, symbol_node_id, validate_provenance,
+    Confidence, CorpusExtractor, Edge, EdgeKind, FileExtraction, Node, NodeKind, PendingRef,
+    ServiceDescriptor, ServiceKind,
 };
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
@@ -40,12 +40,17 @@ impl CorpusExtractor for ManifestCorpusExtractor {
     }
 
     fn extract_corpus(&self, root: &Path, _base: &[FileExtraction]) -> Result<Vec<FileExtraction>> {
+        let canonical_root = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
         let manifests = collect_manifest_files(root);
         let mut out = Vec::new();
 
         for (rel_path, (kind, abs_path)) in manifests {
-            let bytes = fs::read(&abs_path)
-                .with_context(|| format!("failed to read manifest {}", abs_path.display()))?;
+            let Some(bytes) =
+                safe_io::read_confined_file(&canonical_root, Path::new(&rel_path), None)
+                    .with_context(|| format!("failed to read manifest {}", abs_path.display()))?
+            else {
+                continue;
+            };
             let Ok(content) = std::str::from_utf8(&bytes) else {
                 continue;
             };
@@ -190,6 +195,7 @@ pub fn normalize_pkg_key(ecosystem: &str, name: &str) -> String {
 }
 
 fn collect_manifest_files(root: &Path) -> BTreeMap<String, (ManifestKind, PathBuf)> {
+    let canonical_root = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
     let mut out = BTreeMap::new();
     let walker = WalkBuilder::new(root)
         .hidden(false)
@@ -197,6 +203,9 @@ fn collect_manifest_files(root: &Path) -> BTreeMap<String, (ManifestKind, PathBu
         .git_global(false)
         .git_exclude(true)
         .filter_entry(|entry| {
+            if entry.depth() > 0 && entry.file_type().map(|t| t.is_symlink()).unwrap_or(false) {
+                return false;
+            }
             let name = entry.file_name().to_str().unwrap_or("");
             if entry.depth() > 0 && entry.file_type().map(|t| t.is_dir()).unwrap_or(false) {
                 return !matches!(
@@ -216,18 +225,25 @@ fn collect_manifest_files(root: &Path) -> BTreeMap<String, (ManifestKind, PathBu
         .build();
 
     for entry in walker.flatten() {
-        let path = entry.path();
-        if !path.is_file() {
+        if entry.depth() == 0 {
             continue;
         }
+        if entry.file_type().map(|t| t.is_symlink()).unwrap_or(false) {
+            continue;
+        }
+        let path = entry.path();
         let Some(kind) = classify_manifest_path(path) else {
             continue;
         };
-        if let Ok(rel) = path.strip_prefix(root) {
-            let norm = normalize_rel(&rel.to_string_lossy());
-            if !norm.is_empty() {
-                out.insert(norm, (kind, path.to_path_buf()));
-            }
+        let Ok(rel) = path.strip_prefix(root) else {
+            continue;
+        };
+        if !safe_io::is_confined_regular_file(&canonical_root, rel) {
+            continue;
+        }
+        let norm = normalize_rel(&rel.to_string_lossy());
+        if !norm.is_empty() {
+            out.insert(norm, (kind, path.to_path_buf()));
         }
     }
     out
@@ -1754,5 +1770,34 @@ import weak 'acme/v1/legacy.proto';
             proto_nopkg.pending_refs[0].target_name,
             "manifest:proto:other.proto"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn manifest_extractor_skips_symlinked_manifests() {
+        use std::os::unix::fs::symlink;
+
+        let dir = tempdir().unwrap();
+        let root = dir.path().join("repo");
+        let outside = dir.path().join("outside");
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+
+        fs::write(
+            outside.join("Cargo.toml"),
+            "[package]\nname = \"leaked-crate\"\n",
+        )
+        .unwrap();
+        fs::write(outside.join("pubspec.yaml"), "name: leaked_dart\n").unwrap();
+        fs::write(outside.join("go.mod"), "module example.com/leaked\n").unwrap();
+        fs::write(outside.join("secret.proto"), "package leaked.v1;\n").unwrap();
+
+        symlink(outside.join("Cargo.toml"), root.join("Cargo.toml")).unwrap();
+        symlink(outside.join("pubspec.yaml"), root.join("pubspec.yaml")).unwrap();
+        symlink(outside.join("go.mod"), root.join("go.mod")).unwrap();
+        symlink(outside.join("secret.proto"), root.join("secret.proto")).unwrap();
+
+        let extracted = ManifestCorpusExtractor.extract_corpus(&root, &[]).unwrap();
+        assert!(extracted.is_empty());
     }
 }

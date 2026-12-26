@@ -7,8 +7,8 @@
 
 use anyhow::{anyhow, bail, Context, Result};
 use lattice_core::{
-    file_node_id, normalize_rel, sha256_hex, symbol_node_id, Confidence, CorpusExtractor, Edge,
-    EdgeKind, FileExtraction, Node, NodeKind, PendingRef, ServiceDescriptor, ServiceKind,
+    file_node_id, normalize_rel, safe_io, sha256_hex, symbol_node_id, Confidence, CorpusExtractor,
+    Edge, EdgeKind, FileExtraction, Node, NodeKind, PendingRef, ServiceDescriptor, ServiceKind,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -526,22 +526,35 @@ impl CorpusExtractor for ScipCorpusExtractor {
     }
 
     fn extract_corpus(&self, root: &Path, files: &[FileExtraction]) -> Result<Vec<FileExtraction>> {
+        let canonical_root = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
         let mut documents: Vec<ScipDocument> = Vec::new();
-        for rel in &self.paths {
-            let path = root.join(rel);
-            if !path.is_file() {
+        for configured in &self.paths {
+            let rel: &Path = if configured.is_absolute() {
+                match configured
+                    .strip_prefix(root)
+                    .or_else(|_| configured.strip_prefix(&canonical_root))
+                {
+                    Ok(r) => r,
+                    Err(_) => continue,
+                }
+            } else {
+                configured.as_path()
+            };
+            let display_path = root.join(rel);
+            let Some(bytes) = safe_io::read_confined_file(&canonical_root, rel, None)
+                .with_context(|| format!("failed to read SCIP index {}", display_path.display()))?
+            else {
                 continue;
-            }
-            let bytes = fs::read(&path)
-                .with_context(|| format!("failed to read SCIP index {}", path.display()))?;
-            let index = decode_scip_index(&bytes)
-                .with_context(|| format!("failed to decode SCIP index {}", path.display()))?;
+            };
+            let index = decode_scip_index(&bytes).with_context(|| {
+                format!("failed to decode SCIP index {}", display_path.display())
+            })?;
             documents.extend(index.documents);
         }
         if documents.is_empty() {
             return Ok(Vec::new());
         }
-        Ok(build_extractions(root, files, &documents))
+        Ok(build_extractions(&canonical_root, files, &documents))
     }
 }
 
@@ -781,7 +794,12 @@ fn build_extractions(
         let content_hash = base_file
             .map(|f| f.content_hash.clone())
             .filter(|h| !h.is_empty())
-            .or_else(|| fs::read(root.join(norm)).ok().map(|b| sha256_hex(&b)))
+            .or_else(|| {
+                safe_io::read_confined_file(root, Path::new(norm), None)
+                    .ok()
+                    .flatten()
+                    .map(|b| sha256_hex(&b))
+            })
             .unwrap_or_default();
 
         out.push(FileExtraction {
@@ -1411,5 +1429,28 @@ mod tests {
             format!("{:?}", corpus.extractions),
             format!("{:?}", again.extractions)
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn scip_extractor_skips_symlinked_index_files() {
+        use std::os::unix::fs::symlink;
+
+        let dir = tempdir().unwrap();
+        let root = dir.path().join("repo");
+        let outside = dir.path().join("outside");
+        fs::create_dir_all(root.join(".lattice")).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+
+        let bytes = encode_scip_index_for_test(&fixture_index(), true);
+        let external_scip = outside.join("index.scip");
+        fs::write(&external_scip, &bytes).unwrap();
+        symlink(&external_scip, root.join("index.scip")).unwrap();
+        symlink(&external_scip, root.join(".lattice/index.scip")).unwrap();
+
+        let extracted = ScipCorpusExtractor::default()
+            .extract_corpus(&root, &[])
+            .unwrap();
+        assert!(extracted.is_empty());
     }
 }

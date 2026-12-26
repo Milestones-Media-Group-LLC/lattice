@@ -1,25 +1,30 @@
+pub mod assist;
 pub mod federation;
 pub mod mcp_modules;
+pub mod path_guard;
 pub mod pr_impact;
 pub mod scip_runner;
 pub mod verify_context;
 pub mod watch;
-pub mod watch_adaptive;
+/// Backwards-compatibility alias for the unified [`watch`] module.
+pub use watch as watch_adaptive;
 
+pub use assist::{apply_overlay_to_graph, export_dossier_from_graph};
 pub use federation::{FederationOutcome, FederationRequest, RepoTarget};
 pub use lattice_graph::{PipelinePreset, SemanticSearchHit, SemanticSearchOptions};
 pub use mcp_modules::*;
+pub use path_guard::WorkspacePathGuard;
 pub use pr_impact::{ImpactedSymbol, PrImpactReport, PrImpactRequest, RiskLevel};
 pub use scip_runner::{ScipIndexerPlan, ScipLanguage, ScipRunReport, ScipRunRequest};
 pub use verify_context::run_verify_context;
-pub use watch::{WatchConfig, WatchEvent};
-pub use watch_adaptive::{
+pub use watch::{
     AdaptiveDirTreeBackend, AdaptiveWatchConfig, PollingWatchBackend, ScanMetrics, WatchBackend,
+    WatchConfig, WatchEvent,
 };
 
 use anyhow::Result;
 use lattice_core::{
-    ExportBundle, ExportOptions, ExtractionCache, GraphDiff, GraphSnapshot, GraphStats,
+    safe_io, ExportBundle, ExportOptions, ExtractionCache, GraphDiff, GraphSnapshot, GraphStats,
     ServiceDescriptor, ServiceDiagnostic, ServiceKind, ServiceRegistry, VerifyContextReport,
     GRAPH_SCHEMA_VERSION,
 };
@@ -34,7 +39,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::SystemTime;
 
 #[derive(Debug, Clone)]
@@ -74,13 +79,17 @@ struct EngineCacheEntry {
     modified: Option<SystemTime>,
     len: u64,
     engine: Arc<QueryEngine>,
+    semantic_index: Arc<OnceLock<Arc<SemanticIndex>>>,
 }
+
+type CachedEngineHandle = (Arc<QueryEngine>, Arc<OnceLock<Arc<SemanticIndex>>>);
 
 /// In-memory `graph.json` query cache keyed by canonical path, file length, and modification time.
 #[derive(Default)]
 pub struct CachedGraphHost {
     entry: Mutex<Option<EngineCacheEntry>>,
     reloads: AtomicUsize,
+    semantic_builds: AtomicUsize,
 }
 
 impl CachedGraphHost {
@@ -88,7 +97,7 @@ impl CachedGraphHost {
         Self::default()
     }
 
-    pub fn load(&self, path: &Path) -> Result<Arc<QueryEngine>> {
+    fn load_entry(&self, path: &Path) -> Result<CachedEngineHandle> {
         let canonical = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
         let meta = fs::metadata(&canonical).ok();
         let modified = meta.as_ref().and_then(|m| m.modified().ok());
@@ -102,13 +111,17 @@ impl CachedGraphHost {
                     && cached.modified == modified
                     && cached.len == len
                 {
-                    return Ok(Arc::clone(&cached.engine));
+                    return Ok((
+                        Arc::clone(&cached.engine),
+                        Arc::clone(&cached.semantic_index),
+                    ));
                 }
             }
         }
 
         let snap = GraphSnapshot::load_json(&canonical)?;
         let engine = Arc::new(QueryEngine::from_snapshot(snap));
+        let semantic_index = Arc::new(OnceLock::new());
         self.reloads.fetch_add(1, Ordering::Relaxed);
 
         let mut guard = self.entry.lock().expect("CachedGraphHost mutex poisoned");
@@ -117,8 +130,22 @@ impl CachedGraphHost {
             modified,
             len,
             engine: Arc::clone(&engine),
+            semantic_index: Arc::clone(&semantic_index),
         });
-        Ok(engine)
+        Ok((engine, semantic_index))
+    }
+
+    pub fn load(&self, path: &Path) -> Result<Arc<QueryEngine>> {
+        self.load_entry(path).map(|(engine, _)| engine)
+    }
+
+    pub fn load_semantic_index(&self, path: &Path) -> Result<Arc<SemanticIndex>> {
+        let (engine, slot) = self.load_entry(path)?;
+        let index = slot.get_or_init(|| {
+            self.semantic_builds.fetch_add(1, Ordering::Relaxed);
+            Arc::new(SemanticIndex::build(engine.snapshot()))
+        });
+        Ok(Arc::clone(index))
     }
 
     pub fn invalidate(&self) {
@@ -128,6 +155,10 @@ impl CachedGraphHost {
 
     pub fn reload_count(&self) -> usize {
         self.reloads.load(Ordering::Relaxed)
+    }
+
+    pub fn semantic_index_build_count(&self) -> usize {
+        self.semantic_builds.load(Ordering::Relaxed)
     }
 }
 
@@ -235,6 +266,10 @@ impl LatticeApp {
         self.graph_cache.reload_count()
     }
 
+    pub fn semantic_index_build_count(&self) -> usize {
+        self.graph_cache.semantic_index_build_count()
+    }
+
     pub fn build(&self, req: &BuildRequest) -> Result<BuildOutcome> {
         let root = req.root.canonicalize().unwrap_or_else(|_| req.root.clone());
         let cache_path = req.out_dir.join("cache.json");
@@ -256,6 +291,16 @@ impl LatticeApp {
             if !trimmed.is_empty() {
                 selected_formats.insert(trimmed.to_string());
             }
+        }
+
+        if let Ok(rel_out) = req
+            .out_dir
+            .strip_prefix(&req.root)
+            .or_else(|_| req.out_dir.strip_prefix(&root))
+        {
+            safe_io::ensure_safe_dir_under(&root, rel_out)?;
+        } else {
+            safe_io::ensure_safe_dir(&req.out_dir)?;
         }
 
         let opts = ExportOptions::default();
@@ -333,37 +378,48 @@ impl LatticeApp {
         root: PathBuf,
         default_graph: PathBuf,
     ) -> Result<McpServer> {
+        let guard = WorkspacePathGuard::new(&root)?;
+        let default_graph = guard.resolve_write_path(&default_graph)?;
         let mut server = McpServer::new();
         server.register(Arc::new(BuildToolsModule::new(
             Arc::clone(self),
-            root.clone(),
+            guard.clone(),
             default_graph.clone(),
         )))?;
         server.register(Arc::new(QueryToolsModule::new(
             Arc::clone(self),
+            guard.clone(),
             default_graph.clone(),
         )))?;
         server.register(Arc::new(ReportToolsModule::new(
             Arc::clone(self),
+            guard.clone(),
             default_graph.clone(),
         )))?;
-        server.register(Arc::new(DiffToolsModule::new(Arc::clone(self))))?;
+        server.register(Arc::new(DiffToolsModule::new(
+            Arc::clone(self),
+            guard.clone(),
+        )))?;
         server.register(Arc::new(VerifyToolsModule::new(
             Arc::clone(self),
-            root.clone(),
+            guard.clone(),
         )))?;
         server.register(Arc::new(FederationToolsModule::new(
             Arc::clone(self),
-            root.clone(),
+            guard.clone(),
         )))?;
         server.register(Arc::new(SemanticToolsModule::new(
             Arc::clone(self),
+            guard.clone(),
             default_graph.clone(),
         )))?;
-        server.register(Arc::new(PrImpactToolsModule::new(Arc::clone(self))))?;
+        server.register(Arc::new(PrImpactToolsModule::new(
+            Arc::clone(self),
+            guard.clone(),
+        )))?;
         server.register(Arc::new(ScipToolsModule::new(
             Arc::clone(self),
-            root,
+            guard,
             default_graph,
         )))?;
         Ok(server)
@@ -408,7 +464,7 @@ impl LatticeApp {
         backend: &mut dyn WatchBackend,
         on_event: impl FnMut(&WatchEvent) -> bool,
     ) -> Result<usize> {
-        watch_adaptive::run_watch_with_backend(self, req, cfg, backend, on_event)
+        watch::run_watch_with_backend(self, req, cfg, backend, on_event)
     }
 
     /// Deterministic BM25 + structural-centrality semantic search over a persisted `graph.json`.
@@ -418,8 +474,7 @@ impl LatticeApp {
         query: &str,
         opts: &SemanticSearchOptions,
     ) -> Result<Vec<SemanticSearchHit>> {
-        let engine = self.load_engine(graph_path)?;
-        let index = SemanticIndex::build(engine.snapshot());
+        let index = self.graph_cache.load_semantic_index(graph_path)?;
         Ok(index.search(query, opts))
     }
 
@@ -642,8 +697,11 @@ mod tests {
             .any(|d| d.id == "mcp.tools.federation"));
     }
 
+    type TestScipOccurrence<'a> = (i32, &'a str, i32);
+    type TestScipDoc<'a> = (&'a str, &'a [TestScipOccurrence<'a>]);
+
     /// Minimal protobuf writer for an `index.scip` (official field numbers) used only in tests.
-    fn scip_bytes(docs: &[(&str, &[(i32, &str, i32)])]) -> Vec<u8> {
+    fn scip_bytes(docs: &[TestScipDoc<'_>]) -> Vec<u8> {
         fn varint(mut v: u64, out: &mut Vec<u8>) {
             while v >= 0x80 {
                 out.push((v as u8) | 0x80);
@@ -881,5 +939,353 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("Risk"));
+    }
+
+    #[test]
+    fn mcp_tools_reject_out_of_workspace_paths_and_symlinks_across_all_modules() {
+        let dir = tempdir().unwrap();
+        let ws = dir.path().join("workspace");
+        let outside = dir.path().join("outside");
+        let outside_out = dir.path().join("outside-out");
+        fs::create_dir_all(&ws).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        fs::create_dir_all(&outside_out).unwrap();
+
+        fs::write(ws.join("app.rs"), "pub fn inside() {}\n").unwrap();
+        fs::write(outside.join("canary.yaml"), "secret: canary\n").unwrap();
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            symlink(&outside, ws.join("escape_link")).unwrap();
+        }
+
+        let app = Arc::new(LatticeApp::default_builtin().unwrap());
+        let graph_path = ws.join(".lattice/graph.json");
+        let server = app.mcp_server(ws.clone(), graph_path.clone()).unwrap();
+
+        // Build a valid in-workspace graph first so read/diff tools have a valid baseline.
+        let build_ok = json!({
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": { "name": "lattice_build", "arguments": {} }
+        });
+        let mut out = Vec::new();
+        server
+            .serve_stdio(
+                Cursor::new(
+                    format!("{}\n", serde_json::to_string(&build_ok).unwrap()).into_bytes(),
+                ),
+                &mut out,
+            )
+            .unwrap();
+        let build_resp: Value =
+            serde_json::from_str(String::from_utf8(out).unwrap().trim()).unwrap();
+        assert_eq!(build_resp["result"]["isError"], false, "{build_resp}");
+
+        // Copy graph outside workspace to test read confinement on existing external files.
+        let outside_graph = outside.join("graph.json");
+        fs::copy(&graph_path, &outside_graph).unwrap();
+
+        let outside_str = outside.display().to_string();
+        let outside_out_str = outside_out.display().to_string();
+        let outside_graph_str = outside_graph.display().to_string();
+        let inside_graph_str = graph_path.display().to_string();
+
+        #[cfg_attr(not(unix), allow(unused_mut))]
+        let mut bad_calls = vec![
+            // BuildToolsModule
+            (
+                "lattice_build",
+                json!({ "path": outside_str, "out": outside_out_str }),
+            ),
+            ("lattice_build", json!({ "path": "../outside" })),
+            ("lattice_build", json!({ "out": "../outside-out" })),
+            // QueryToolsModule
+            ("lattice_status", json!({ "graph": outside_graph_str })),
+            (
+                "lattice_query",
+                json!({ "query": "inside", "graph": "../outside/graph.json" }),
+            ),
+            // ReportToolsModule
+            (
+                "lattice_export",
+                json!({ "format": "json", "graph": outside_graph_str }),
+            ),
+            (
+                "lattice_export",
+                json!({ "format": "json", "out": outside_out_str }),
+            ),
+            (
+                "lattice_export",
+                json!({ "format": "json", "diff_with": outside_graph_str }),
+            ),
+            // DiffToolsModule
+            (
+                "lattice_diff",
+                json!({ "old": outside_graph_str, "new": inside_graph_str }),
+            ),
+            (
+                "lattice_diff",
+                json!({ "old": inside_graph_str, "new": outside_graph_str }),
+            ),
+            (
+                "lattice_diff",
+                json!({ "old": inside_graph_str, "new": inside_graph_str, "html_out": outside_out_str }),
+            ),
+            // VerifyToolsModule
+            ("lattice_verify_context", json!({ "root": outside_str })),
+            // FederationToolsModule
+            ("lattice_federate", json!({ "root": outside_str })),
+            ("lattice_federate", json!({ "out": outside_out_str })),
+            (
+                "lattice_federate",
+                json!({ "repos": [format!("evil={outside_str}")] }),
+            ),
+            ("lattice_federate", json!({ "repos": ["evil=../outside"] })),
+            // SemanticToolsModule
+            (
+                "lattice_search",
+                json!({ "query": "inside", "graph": outside_graph_str }),
+            ),
+            // PrImpactToolsModule
+            (
+                "lattice_pr_impact",
+                json!({ "old": outside_graph_str, "new": inside_graph_str }),
+            ),
+            (
+                "lattice_pr_impact",
+                json!({ "old": inside_graph_str, "new": outside_graph_str }),
+            ),
+            // ScipToolsModule
+            (
+                "lattice_scip",
+                json!({ "root": outside_str, "dry_run": true }),
+            ),
+            (
+                "lattice_scip",
+                json!({ "out": outside_out_str, "dry_run": true }),
+            ),
+        ];
+
+        #[cfg(unix)]
+        {
+            bad_calls.push(("lattice_build", json!({ "path": "escape_link" })));
+            bad_calls.push(("lattice_build", json!({ "out": "escape_link/sub" })));
+            bad_calls.push((
+                "lattice_scip",
+                json!({ "root": "escape_link", "dry_run": true }),
+            ));
+        }
+
+        let canonical_ws = fs::canonicalize(&ws).unwrap().display().to_string();
+        let canonical_outside = fs::canonicalize(&outside).unwrap().display().to_string();
+
+        let input: String = bad_calls
+            .iter()
+            .enumerate()
+            .map(|(idx, (name, args))| {
+                let req = json!({
+                    "jsonrpc": "2.0",
+                    "id": idx + 10,
+                    "method": "tools/call",
+                    "params": { "name": name, "arguments": args }
+                });
+                format!("{}\n", serde_json::to_string(&req).unwrap())
+            })
+            .collect();
+
+        let mut resp_buf = Vec::new();
+        server
+            .serve_stdio(Cursor::new(input.as_bytes()), &mut resp_buf)
+            .unwrap();
+        let resps: Vec<Value> = String::from_utf8(resp_buf)
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(resps.len(), bad_calls.len());
+
+        for ((name, _), resp) in bad_calls.iter().zip(resps.iter()) {
+            assert_eq!(
+                resp["result"]["isError"], true,
+                "expected {name} to reject out-of-workspace path, got: {resp}"
+            );
+            let err_text = resp["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap_or_default();
+            assert!(
+                !err_text.contains(&canonical_ws) && !err_text.contains(&canonical_outside),
+                "{name} leaked host filesystem path in error: {err_text}"
+            );
+        }
+
+        // Verify external output directory remained untouched.
+        assert!(!outside_out.join("graph.json").exists());
+        assert!(!outside_out.join("graph.html").exists());
+    }
+
+    #[test]
+    fn semantic_index_is_cached_per_graph_revision_and_invalidated_on_build() {
+        let dir = tempdir().unwrap();
+        let root = dir.path();
+        fs::write(
+            root.join("lib.rs"),
+            "pub fn alpha_handler() {}\npub fn beta_worker() {}\n",
+        )
+        .unwrap();
+
+        let app = Arc::new(LatticeApp::default_builtin().unwrap());
+        let graph_path = root.join(".lattice/graph.json");
+        let server = app
+            .mcp_server(root.to_path_buf(), graph_path.clone())
+            .unwrap();
+
+        let build_req = json!({
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": { "name": "lattice_build", "arguments": {} }
+        });
+        let search_1 = json!({
+            "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+            "params": { "name": "lattice_search", "arguments": { "query": "alpha_handler" } }
+        });
+        let search_2 = json!({
+            "jsonrpc": "2.0", "id": 3, "method": "tools/call",
+            "params": { "name": "lattice_search", "arguments": { "query": "beta_worker" } }
+        });
+        let input = format!(
+            "{}\n{}\n{}\n",
+            serde_json::to_string(&build_req).unwrap(),
+            serde_json::to_string(&search_1).unwrap(),
+            serde_json::to_string(&search_2).unwrap(),
+        );
+        let mut out = Vec::new();
+        server
+            .serve_stdio(Cursor::new(input.as_bytes()), &mut out)
+            .unwrap();
+        let resps: Vec<Value> = String::from_utf8(out)
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(resps.len(), 3);
+        assert_eq!(resps[1]["result"]["isError"], false);
+        assert_eq!(resps[2]["result"]["isError"], false);
+
+        // Repeated lattice_search calls on unchanged graph.json build SemanticIndex once.
+        assert_eq!(app.engine_reload_count(), 1);
+        assert_eq!(app.semantic_index_build_count(), 1);
+
+        // Rebuilding invalidates CachedGraphHost; next search builds a fresh SemanticIndex once.
+        fs::write(
+            root.join("lib.rs"),
+            "pub fn alpha_handler() {}\npub fn gamma_helper() {}\n",
+        )
+        .unwrap();
+        app.build(&BuildRequest {
+            root: root.to_path_buf(),
+            out_dir: root.join(".lattice"),
+            no_cache: false,
+            preset: PipelinePreset::Default,
+            formats: vec!["json".to_string()],
+        })
+        .unwrap();
+
+        let hits = app
+            .search_semantic(
+                &graph_path,
+                "gamma_helper",
+                &SemanticSearchOptions::default(),
+            )
+            .unwrap();
+        assert!(!hits.is_empty());
+        assert_eq!(app.semantic_index_build_count(), 2);
+
+        // Calling again on the same rebuilt graph reuses the cached SemanticIndex.
+        let _ = app
+            .search_semantic(
+                &graph_path,
+                "alpha_handler",
+                &SemanticSearchOptions::default(),
+            )
+            .unwrap();
+        assert_eq!(app.semantic_index_build_count(), 2);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn build_and_export_reject_symlinks_without_leaking_or_overwriting_canaries() {
+        use std::os::unix::fs::symlink;
+
+        let dir = tempdir().unwrap();
+        let outside = dir.path().join("outside");
+        let repo = dir.path().join("repo");
+        fs::create_dir_all(&outside).unwrap();
+        fs::create_dir_all(repo.join(".lattice")).unwrap();
+
+        let canary_yaml = outside.join("canary.yaml");
+        let overwrite_target = outside.join("overwrite_target.txt");
+        let cache_target = outside.join("cache_target.txt");
+        fs::write(&canary_yaml, "CANARY_MARKER_KEY: inert_value\n").unwrap();
+        fs::write(&overwrite_target, "ORIGINAL_CANARY_CONTENT\n").unwrap();
+        fs::write(&cache_target, "ORIGINAL_CACHE_CANARY\n").unwrap();
+
+        fs::write(repo.join("real.rs"), "pub fn safe_fn() {}\n").unwrap();
+        symlink(&canary_yaml, repo.join("link.yaml")).unwrap();
+        symlink(&overwrite_target, repo.join(".lattice/graph.json")).unwrap();
+        symlink(&cache_target, repo.join(".lattice/cache.json")).unwrap();
+
+        let app = LatticeApp::default_builtin().unwrap();
+
+        // 1. Poisoned .lattice/graph.json symlink causes build to fail without overwriting canaries
+        let err = app
+            .build(&BuildRequest {
+                root: repo.clone(),
+                out_dir: repo.join(".lattice"),
+                no_cache: false,
+                preset: PipelinePreset::Default,
+                formats: vec!["json".to_string(), "markdown".to_string()],
+            })
+            .unwrap_err();
+        assert!(format!("{err:#}").contains("symlink"));
+        assert_eq!(
+            fs::read_to_string(&overwrite_target).unwrap(),
+            "ORIGINAL_CANARY_CONTENT\n"
+        );
+        assert_eq!(
+            fs::read_to_string(&cache_target).unwrap(),
+            "ORIGINAL_CACHE_CANARY\n"
+        );
+
+        // 2. Clean .lattice directory succeeds while skipping link.yaml
+        let clean_out = repo.join(".lattice-clean");
+        let outcome = app
+            .build(&BuildRequest {
+                root: repo.clone(),
+                out_dir: clean_out.clone(),
+                no_cache: false,
+                preset: PipelinePreset::Default,
+                formats: vec!["json".to_string(), "markdown".to_string()],
+            })
+            .unwrap();
+        let graph_raw = fs::read_to_string(&outcome.graph_path).unwrap();
+        let report_raw = fs::read_to_string(outcome.report_path.unwrap()).unwrap();
+        assert!(!graph_raw.contains("CANARY_MARKER_KEY"));
+        assert!(!report_raw.contains("CANARY_MARKER_KEY"));
+        assert!(graph_raw.contains("safe_fn"));
+
+        // 3. export_snapshot rejects symlinked output directory
+        let snap = GraphSnapshot::load_json(&outcome.graph_path).unwrap();
+        let linked_export_dir = repo.join("linked_export");
+        symlink(&outside, &linked_export_dir).unwrap();
+        let err = app
+            .export_snapshot(
+                &snap,
+                "markdown",
+                &linked_export_dir,
+                &ExportOptions::default(),
+            )
+            .unwrap_err();
+        assert!(format!("{err:#}").contains("symlink"));
+        assert!(!outside.join("GRAPH_REPORT.md").exists());
     }
 }

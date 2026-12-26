@@ -31,13 +31,14 @@ impl GraphExporter for MermaidExporter {
     fn export(&self, snap: &GraphSnapshot, _opts: &ExportOptions) -> Result<ExportBundle> {
         let mut out = String::from("flowchart LR\n");
 
-        if snap.links.len() > MAX_MERMAID_EDGES && !snap.communities.is_empty() {
-            if render_community_summary(snap, &mut out) {
-                return Ok(ExportBundle::Single {
-                    filename: "graph.mmd".to_string(),
-                    bytes: out.into_bytes(),
-                });
-            }
+        if snap.links.len() > MAX_MERMAID_EDGES
+            && !snap.communities.is_empty()
+            && render_community_summary(snap, &mut out)
+        {
+            return Ok(ExportBundle::Single {
+                filename: "graph.mmd".to_string(),
+                bytes: out.into_bytes(),
+            });
         }
 
         render_node_edges(snap, &mut out);

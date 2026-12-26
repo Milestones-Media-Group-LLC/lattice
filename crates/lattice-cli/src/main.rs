@@ -6,10 +6,11 @@ use lattice_app::{
     SemanticSearchOptions, WatchConfig,
 };
 use lattice_core::{ExportBundle, ExportOptions, GraphSnapshot, NodeKind};
-use lattice_mcp::{McpHttpConfig, McpHttpServer};
+use lattice_mcp::{McpHttpConfig, McpHttpServer, DEFAULT_MAX_CONNECTIONS};
 use std::io;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 const fn resolve_cli_version(
@@ -146,9 +147,12 @@ enum Commands {
         /// Serve JSON-RPC + SSE over HTTP on <addr> (e.g. 127.0.0.1:8787) instead of stdio
         #[arg(long)]
         http: Option<String>,
-        /// Optional Bearer token required by HTTP/SSE endpoints
+        /// Bearer token required by HTTP/SSE endpoints (required by default for --http)
         #[arg(long)]
         auth_token: Option<String>,
+        /// Allow unauthenticated HTTP/SSE access on loopback addresses only (127.0.0.1 or ::1)
+        #[arg(long)]
+        allow_unauthenticated_loopback: bool,
     },
 
     /// Validate .context/ YAML files, repository path references, and Markdown links
@@ -248,6 +252,31 @@ enum Commands {
         #[arg(long)]
         markdown: bool,
     },
+
+    /// Export blindspot dossiers and apply INFERRED-only semantic overlays (CLI-only)
+    Assist {
+        #[command(subcommand)]
+        action: AssistCommands,
+    },
+}
+
+#[derive(Subcommand)]
+enum AssistCommands {
+    /// Export deterministic blindspot dossier (AMBIGUOUS edges and unlabeled communities)
+    Dossier {
+        #[arg(short, long, default_value = ".lattice/graph.json")]
+        graph: PathBuf,
+        #[arg(long, default_value_t = 20)]
+        max_items: usize,
+        #[arg(long, default_value_t = 16384)]
+        max_bytes: usize,
+    },
+    /// Apply an INFERRED-only semantic overlay JSON file onto a built graph snapshot
+    Apply {
+        overlay: PathBuf,
+        #[arg(short, long, default_value = ".lattice/graph.json")]
+        graph: PathBuf,
+    },
 }
 
 fn main() -> ExitCode {
@@ -275,7 +304,7 @@ fn run() -> Result<ExitCode> {
         } => {
             let root = path.canonicalize().unwrap_or(path);
             let out_dir = out.unwrap_or_else(|| root.join(".lattice"));
-            let preset = PipelinePreset::from_str(&preset)?;
+            let preset: PipelinePreset = preset.parse()?;
             if html {
                 format.push("html".to_string());
             }
@@ -526,6 +555,7 @@ fn run() -> Result<ExitCode> {
             graph,
             http,
             auth_token,
+            allow_unauthenticated_loopback,
         } => {
             let root = root.canonicalize().unwrap_or(root);
             let default_graph = graph.unwrap_or_else(|| root.join(".lattice/graph.json"));
@@ -537,12 +567,15 @@ fn run() -> Result<ExitCode> {
                         bind_addr: bind_addr.clone(),
                         auth_token,
                         cors_origin: None,
+                        allow_unauthenticated_loopback,
+                        max_connections: DEFAULT_MAX_CONNECTIONS,
                     },
                 );
+                let (listener, bound_addr) = http_server.bind()?;
                 eprintln!(
-                    "Serving Lattice MCP HTTP/SSE on http://{bind_addr} (/mcp, /rpc, /sse, /health)"
+                    "Serving Lattice MCP HTTP/SSE on http://{bound_addr} (/mcp, /rpc, /sse, /health)"
                 );
-                http_server.serve()?;
+                http_server.serve_until(listener, Arc::new(AtomicBool::new(false)))?;
             } else {
                 let stdin = io::stdin();
                 let stdout = io::stdout();
@@ -591,7 +624,7 @@ fn run() -> Result<ExitCode> {
                 root,
                 out_dir,
                 no_cache: false,
-                preset: PipelinePreset::from_str(&preset)?,
+                preset: preset.parse()?,
                 formats: format,
             };
             let json = cli.json;
@@ -663,7 +696,7 @@ fn run() -> Result<ExitCode> {
                     repos,
                     out_dir: out_dir.clone(),
                     use_cache: !no_cache,
-                    preset: PipelinePreset::from_str(&preset)?,
+                    preset: preset.parse()?,
                     formats: format,
                     html,
                 },
@@ -747,7 +780,7 @@ fn run() -> Result<ExitCode> {
             let out_dir = out.unwrap_or_else(|| root.join(".lattice"));
             let languages = lang
                 .iter()
-                .map(|s| ScipLanguage::from_str(s))
+                .map(|s| s.parse::<ScipLanguage>())
                 .collect::<Result<Vec<_>>>()?;
             let report = app.scip_run(&ScipRunRequest {
                 root,
@@ -826,12 +859,40 @@ fn run() -> Result<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
+        Commands::Assist { action } => match action {
+            AssistCommands::Dossier {
+                graph,
+                max_items,
+                max_bytes,
+            } => {
+                let dossier = lattice_app::export_dossier_from_graph(&graph, max_items, max_bytes)?;
+                println!("{}", serde_json::to_string_pretty(&dossier)?);
+                Ok(ExitCode::SUCCESS)
+            }
+            AssistCommands::Apply { overlay, graph } => {
+                let report = lattice_app::apply_overlay_to_graph(&graph, &overlay)?;
+                if cli.json {
+                    println!("{}", serde_json::to_string_pretty(&report)?);
+                } else {
+                    println!(
+                        "Applied semantic overlay: accepted_edges={} rejected_edges={} accepted_briefs={} rejected_briefs={}",
+                        report.accepted_edges,
+                        report.rejected_edges,
+                        report.accepted_briefs,
+                        report.rejected_briefs
+                    );
+                }
+                Ok(ExitCode::SUCCESS)
+            }
+        },
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::resolve_cli_version;
+    use super::{resolve_cli_version, Cli, Commands};
+    use clap::Parser;
+    use lattice_mcp::{McpHttpConfig, DEFAULT_MAX_CONNECTIONS};
 
     #[test]
     fn resolve_cli_version_prefers_non_empty_override() {
@@ -841,5 +902,58 @@ mod tests {
         );
         assert_eq!(resolve_cli_version(Some(""), "0.1.0"), "0.1.0");
         assert_eq!(resolve_cli_version(None, "0.1.0"), "0.1.0");
+    }
+
+    #[test]
+    fn mcp_cli_parses_loopback_override_and_validates_http_config() {
+        let cli = Cli::try_parse_from([
+            "lattice",
+            "mcp",
+            "--http",
+            "127.0.0.1:8787",
+            "--allow-unauthenticated-loopback",
+        ])
+        .unwrap();
+        let Commands::Mcp {
+            http,
+            auth_token,
+            allow_unauthenticated_loopback,
+            ..
+        } = cli.command
+        else {
+            panic!("expected Commands::Mcp");
+        };
+        assert_eq!(http.as_deref(), Some("127.0.0.1:8787"));
+        assert!(auth_token.is_none());
+        assert!(allow_unauthenticated_loopback);
+
+        let cfg = McpHttpConfig {
+            bind_addr: http.unwrap(),
+            auth_token,
+            cors_origin: None,
+            allow_unauthenticated_loopback,
+            max_connections: DEFAULT_MAX_CONNECTIONS,
+        };
+        assert!(cfg.validate().is_ok());
+
+        let unauth_default =
+            Cli::try_parse_from(["lattice", "mcp", "--http", "127.0.0.1:8787"]).unwrap();
+        let Commands::Mcp {
+            http,
+            auth_token,
+            allow_unauthenticated_loopback,
+            ..
+        } = unauth_default.command
+        else {
+            panic!("expected Commands::Mcp");
+        };
+        let bad_cfg = McpHttpConfig {
+            bind_addr: http.unwrap(),
+            auth_token,
+            cors_origin: None,
+            allow_unauthenticated_loopback,
+            max_connections: DEFAULT_MAX_CONNECTIONS,
+        };
+        assert!(bad_cfg.validate().is_err());
     }
 }

@@ -1,0 +1,80 @@
+# proto-file: mmg/graph/v1/fingerprint.proto
+# proto-message: mmg.graph.v1.LanguageFingerprint
+
+schema_version: 1
+language: "typescript"
+extensions: "tsx"
+extensions: "mts"
+extensions: "cts"
+ambiguous_extensions: "ts"
+shebang_interpreters: "ts-node"
+shebang_interpreters: "deno"
+shebang_interpreters: "bun"
+ridges {
+  kind: RIDGE_KIND_LEXICAL_KEYWORDS
+  precision_weight: 1.5
+  features { key: "export" weight: 0.9 }
+  features { key: "interface" weight: 0.85 }
+  features { key: "function" weight: 0.8 }
+  features { key: "const" weight: 0.6 }
+  features { key: "readonly" weight: 0.8 }
+  features { key: "number" weight: 0.7 }
+  features { key: "boolean" weight: 0.7 }
+  features { key: "async" weight: 0.5 }
+}
+ridges {
+  kind: RIDGE_KIND_OPERATOR_BIGRAMS
+  precision_weight: 1.2
+  features { key: "=>" weight: 0.8 }
+  features { key: "===" weight: 0.9 }
+  features { key: "!==" weight: 0.9 }
+  features { key: "?." weight: 0.6 }
+}
+ridges {
+  kind: RIDGE_KIND_STRUCTURAL_GEOMETRY
+  precision_weight: 1.0
+  features { key: "semi_high" weight: 0.7 }
+  features { key: "braces" weight: 0.9 }
+  features { key: "c_comment" weight: 0.8 }
+  features { key: "colon_type" weight: 0.9 }
+}
+ridges {
+  kind: RIDGE_KIND_DECLARATION_SYNTAX
+  precision_weight: 1.3
+  features { key: "decl_function" weight: 0.85 }
+  features { key: "vis_export" weight: 0.9 }
+  features { key: "param_colon" weight: 0.9 }
+  features { key: "ret_colon" weight: 0.8 }
+}
+ridges {
+  kind: RIDGE_KIND_IMPORT_ERROR_IDIOMS
+  precision_weight: 1.0
+  features { key: "imp_import" weight: 0.7 }
+  features { key: "err_catch" weight: 0.8 }
+}
+profile {
+  comment_style: COMMENT_STYLE_C_STYLE
+  string_style: STRING_DELIMITER_STYLE_BACKTICK_RAW
+  block_style: BLOCK_DELIMITER_STYLE_BRACES
+  param_style: PARAM_SYNTAX_STYLE_NAME_COLON_TYPE
+  catch_keywords: "catch"
+  fn_keywords: "function"
+  type_keywords: "class"
+  type_keywords: "interface"
+  type_keywords: "enum"
+  import_prefixes: "import "
+}
+tie_breakers {
+  id: "ts-vs-xml-syntax"
+  competitor_languages: "xml"
+  any_patterns: "interface "
+  any_patterns: "export "
+  any_patterns: "const "
+  any_patterns: "function "
+  any_patterns: "type "
+  any_patterns: ": string"
+  any_patterns: ": number"
+  forbidden_patterns: "<?xml"
+  forbidden_patterns: "<!DOCTYPE"
+  boost: 0.35
+}
