@@ -174,7 +174,7 @@ tasks:
       - crates/lattice-mcp/src/http.rs
       - crates/lattice-app/src/lib.rs
       - crates/lattice-app/src/federation.rs
-      - crates/lattice-app/src/watch_adaptive.rs
+      - crates/lattice-app/src/watch.rs
       - crates/lattice-app/src/scip_runner.rs
       - crates/lattice-app/src/pr_impact.rs
       - crates/lattice-app/src/mcp_modules.rs
@@ -344,7 +344,7 @@ tasks:
       - crates/lattice-extract/src/ast.rs
       - crates/lattice-extract/src/extractors/mod.rs
       - crates/lattice-extract/src/extractors/markdown.rs
-      - crates/lattice-extract/src/extractors/support.rs
+      - crates/lattice-ts-spine/src/support.rs
       - crates/lattice-extract/tests/ast.rs
       - crates/lattice-extract/tests/process_isolation.rs
       - .github/workflows/ci.yml
@@ -401,9 +401,9 @@ tasks:
       - crates/lattice-extract/src/lib.rs
       - crates/lattice-extract/src/ast.rs
       - crates/lattice-extract/src/extractors/mod.rs
-      - crates/lattice-extract/src/extractors/support.rs
-      - crates/lattice-extract/src/extractors/html.rs
-      - crates/lattice-extract/src/extractors/css.rs
+      - crates/lattice-ts-spine/src/support.rs
+      - languages/lattice-lang-html/src/lib.rs
+      - languages/lattice-lang-css/src/lib.rs
       - crates/lattice-extract/tests/ast.rs
       - crates/lattice-graph/src/resolvers.rs
       - crates/lattice-graph/src/semantic.rs
@@ -433,3 +433,40 @@ tasks:
         result: "pass (49 services; 3 YAML + 14 MD passed; dogfood 106 files -> 1439 nodes, 4085 edges, 145 communities, 32 SVG nodes, 0 diagnostics)"
     blockers: []
     next_action: "Open PR antigravity/feature/lat-010-html-css-and-bm25 -> integration and monitor Lattice CI checks."
+
+  - id: LAT-011
+    title: Add INFERRED-only semantic overlay contracts, blindspot dossier export, and assisted community briefs
+    status: REVIEW
+    owner: primary_agent
+    depends_on:
+      - LAT-008
+    scope:
+      - Cargo.toml
+      - Cargo.lock
+      - docs/decisions/adr-agent-enhanced-graphs.md
+      - crates/lattice-core/Cargo.toml
+      - crates/lattice-core/src/lib.rs
+      - crates/lattice-core/src/overlay.rs
+      - crates/lattice-graph/src/lib.rs
+      - crates/lattice-graph/src/overlay.rs
+      - crates/lattice-app/src/lib.rs
+      - crates/lattice-app/src/assist.rs
+      - crates/lattice-app/src/mcp_modules.rs
+      - crates/lattice-cli/src/main.rs
+      - .context/index.md
+      - .context/contracts/registry.yaml
+      - .context/graph/knowledge_graph.yaml
+      - .context/kanban/board.yaml
+    acceptance_criteria:
+      - "`mmg-public-proto` pinned from `protos-public` (`01f834cb001a9ddbc305261f3f21347f3aec9206`) with zero build-time `protoc` and strict `INV-04` L1 isolation"
+      - "`apply_semantic_overlay` enforces `INFERRED`-only confidence (`0.10..=0.75`), protects `EXTRACTED` edges, and rejects stale hashes, dangling nodes, self-loops, and control/BiDi text"
+      - "`export_blindspot_dossier` exports deterministic bounded `AMBIGUOUS` edges and unlabeled communities; CLI adds `lattice assist dossier|apply` while read-only MCP surfaces `assisted_brief`"
+    verification:
+      - working_directory: "."
+        command: "cargo fmt --all -- --check && python3 scripts/release_version.py verify && RUSTFLAGS=\"-D warnings\" cargo test --workspace && RUSTFLAGS=\"-D warnings\" cargo test -p lattice-extract --locked --no-default-features --features lang-rust,lang-python,lang-js-ts,docs-md"
+        result: "pass (all workspace crates and feature-isolated lattice-extract tests passed with -D warnings; lattice-graph 30 passed + 7 kernel, lattice-mcp 14, lattice-report 11)"
+      - working_directory: "."
+        command: "INV-04 cargo tree + cargo build --release --locked --bin lattice + ./target/release/lattice verify-context --root . + ./target/release/lattice build . --out .lattice --html"
+        result: "pass (all 4 L1 crates depend only on lattice-core; 3 YAML + 14 MD verified; dogfood 117 files -> 1605 nodes, 4579 edges, 159 communities)"
+    blockers: []
+    next_action: "Open PR jlambright/feature/lat-011-semantic-overlays -> integration and monitor CI."

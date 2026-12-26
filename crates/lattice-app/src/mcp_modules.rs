@@ -1,4 +1,4 @@
-use crate::{BuildRequest, LatticeApp};
+use crate::{BuildRequest, LatticeApp, WorkspacePathGuard};
 use anyhow::{anyhow, Result};
 use lattice_core::{
     ExportOptions, GraphSnapshot, ServiceDescriptor, ServiceKind, GRAPH_SCHEMA_VERSION,
@@ -9,10 +9,15 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-fn graph_path_from_args(default_graph: &Path, args: &Value) -> PathBuf {
-    opt_str(args, "graph")
+fn resolve_graph_path(
+    guard: &WorkspacePathGuard,
+    default_graph: &Path,
+    args: &Value,
+) -> Result<PathBuf> {
+    let raw = opt_str(args, "graph")
         .map(PathBuf::from)
-        .unwrap_or_else(|| default_graph.to_path_buf())
+        .unwrap_or_else(|| default_graph.to_path_buf());
+    guard.resolve_read_path(&raw)
 }
 
 pub fn build_tools_descriptor() -> ServiceDescriptor {
@@ -92,15 +97,15 @@ pub fn verify_tools_descriptor() -> ServiceDescriptor {
 
 pub struct BuildToolsModule {
     app: Arc<LatticeApp>,
-    root: PathBuf,
+    guard: WorkspacePathGuard,
     default_graph: PathBuf,
 }
 
 impl BuildToolsModule {
-    pub fn new(app: Arc<LatticeApp>, root: PathBuf, default_graph: PathBuf) -> Self {
+    pub fn new(app: Arc<LatticeApp>, guard: WorkspacePathGuard, default_graph: PathBuf) -> Self {
         Self {
             app,
-            root,
+            guard,
             default_graph,
         }
     }
@@ -133,17 +138,19 @@ impl McpToolModule for BuildToolsModule {
         if name != "lattice_build" {
             return Err(anyhow!("unknown tool '{name}' in BuildToolsModule"));
         }
-        let target = opt_str(args, "path")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| self.root.clone());
-        let out_dir = opt_str(args, "out").map(PathBuf::from).unwrap_or_else(|| {
+        let target = match opt_str(args, "path") {
+            Some(p) => self.guard.resolve_read_path(Path::new(p))?,
+            None => self.guard.root().to_path_buf(),
+        };
+        let raw_out = opt_str(args, "out").map(PathBuf::from).unwrap_or_else(|| {
             self.default_graph
                 .parent()
                 .map(Path::to_path_buf)
                 .unwrap_or_else(|| target.join(".lattice"))
         });
+        let out_dir = self.guard.resolve_write_path(&raw_out)?;
         let preset = match opt_str(args, "preset") {
-            Some(p) => PipelinePreset::from_str(p)?,
+            Some(p) => p.parse()?,
             None => self.app.default_preset(),
         };
 
@@ -181,12 +188,17 @@ impl McpToolModule for BuildToolsModule {
 
 pub struct QueryToolsModule {
     app: Arc<LatticeApp>,
+    guard: WorkspacePathGuard,
     default_graph: PathBuf,
 }
 
 impl QueryToolsModule {
-    pub fn new(app: Arc<LatticeApp>, default_graph: PathBuf) -> Self {
-        Self { app, default_graph }
+    pub fn new(app: Arc<LatticeApp>, guard: WorkspacePathGuard, default_graph: PathBuf) -> Self {
+        Self {
+            app,
+            guard,
+            default_graph,
+        }
     }
 }
 
@@ -308,7 +320,7 @@ impl McpToolModule for QueryToolsModule {
     }
 
     fn call(&self, name: &str, args: &Value) -> Result<Value> {
-        let graph_path = graph_path_from_args(&self.default_graph, args);
+        let graph_path = resolve_graph_path(&self.guard, &self.default_graph, args)?;
         let engine = self.app.load_engine(&graph_path)?;
 
         match name {
@@ -328,7 +340,24 @@ impl McpToolModule for QueryToolsModule {
                 let report = engine
                     .explain(sym)
                     .ok_or_else(|| anyhow!("symbol '{sym}' not found in graph"))?;
-                Ok(serde_json::to_value(report)?)
+                let mut value = serde_json::to_value(report)?;
+                if let (Some(cid), Some(briefs), Some(obj)) = (
+                    value
+                        .get("node")
+                        .and_then(|n| n.get("community"))
+                        .and_then(Value::as_u64),
+                    engine
+                        .snapshot()
+                        .extensions
+                        .get("community_briefs")
+                        .and_then(Value::as_object),
+                    value.as_object_mut(),
+                ) {
+                    if let Some(brief) = briefs.get(&cid.to_string()) {
+                        obj.insert("assisted_brief".to_string(), brief.clone());
+                    }
+                }
+                Ok(value)
             }
             "lattice_callers" => {
                 let sym = req_str(args, "symbol")?;
@@ -362,7 +391,28 @@ impl McpToolModule for QueryToolsModule {
                 let path = engine.shortest_path(from, to);
                 Ok(json!({ "from": from, "to": to, "path": path }))
             }
-            "lattice_communities" => Ok(json!({ "communities": engine.snapshot().communities })),
+            "lattice_communities" => {
+                let briefs = engine
+                    .snapshot()
+                    .extensions
+                    .get("community_briefs")
+                    .and_then(Value::as_object);
+                let communities: Vec<Value> = engine
+                    .snapshot()
+                    .communities
+                    .iter()
+                    .map(|c| {
+                        let mut v = serde_json::to_value(c).unwrap_or(Value::Null);
+                        if let (Some(map), Some(obj)) = (briefs, v.as_object_mut()) {
+                            if let Some(brief) = map.get(&c.id.to_string()) {
+                                obj.insert("assisted_brief".to_string(), brief.clone());
+                            }
+                        }
+                        v
+                    })
+                    .collect();
+                Ok(json!({ "communities": communities }))
+            }
             "lattice_god_nodes" => Ok(json!({ "god_nodes": engine.snapshot().god_nodes })),
             "lattice_cycles" => Ok(json!({ "import_cycles": engine.snapshot().import_cycles })),
             _ => Err(anyhow!("unknown tool '{name}' in QueryToolsModule")),
@@ -372,12 +422,17 @@ impl McpToolModule for QueryToolsModule {
 
 pub struct ReportToolsModule {
     app: Arc<LatticeApp>,
+    guard: WorkspacePathGuard,
     default_graph: PathBuf,
 }
 
 impl ReportToolsModule {
-    pub fn new(app: Arc<LatticeApp>, default_graph: PathBuf) -> Self {
-        Self { app, default_graph }
+    pub fn new(app: Arc<LatticeApp>, guard: WorkspacePathGuard, default_graph: PathBuf) -> Self {
+        Self {
+            app,
+            guard,
+            default_graph,
+        }
     }
 }
 
@@ -419,14 +474,16 @@ impl McpToolModule for ReportToolsModule {
             return Err(anyhow!("unknown tool '{name}' in ReportToolsModule"));
         }
         let format = req_str(args, "format")?;
-        let graph_path = graph_path_from_args(&self.default_graph, args);
-        let out_dir = opt_str(args, "out")
+        let graph_path = resolve_graph_path(&self.guard, &self.default_graph, args)?;
+        let raw_out = opt_str(args, "out")
             .map(PathBuf::from)
             .or_else(|| graph_path.parent().map(Path::to_path_buf))
-            .unwrap_or_else(|| PathBuf::from(".lattice"));
+            .unwrap_or_else(|| self.guard.root().join(".lattice"));
+        let out_dir = self.guard.resolve_write_path(&raw_out)?;
 
         let diff = if let Some(old_path) = opt_str(args, "diff_with") {
-            Some(self.app.diff(Path::new(old_path), &graph_path)?)
+            let old_resolved = self.guard.resolve_read_path(Path::new(old_path))?;
+            Some(self.app.diff(&old_resolved, &graph_path)?)
         } else {
             None
         };
@@ -445,11 +502,12 @@ impl McpToolModule for ReportToolsModule {
 
 pub struct DiffToolsModule {
     app: Arc<LatticeApp>,
+    guard: WorkspacePathGuard,
 }
 
 impl DiffToolsModule {
-    pub fn new(app: Arc<LatticeApp>) -> Self {
-        Self { app }
+    pub fn new(app: Arc<LatticeApp>, guard: WorkspacePathGuard) -> Self {
+        Self { app, guard }
     }
 }
 
@@ -478,12 +536,20 @@ impl McpToolModule for DiffToolsModule {
         if name != "lattice_diff" {
             return Err(anyhow!("unknown tool '{name}' in DiffToolsModule"));
         }
-        let old = PathBuf::from(req_str(args, "old")?);
-        let new = PathBuf::from(req_str(args, "new")?);
+        let old = self
+            .guard
+            .resolve_read_path(Path::new(req_str(args, "old")?))?;
+        let new = self
+            .guard
+            .resolve_read_path(Path::new(req_str(args, "new")?))?;
+        let html_out = match opt_str(args, "html_out") {
+            Some(html_dir) => Some(self.guard.resolve_write_path(Path::new(html_dir))?),
+            None => None,
+        };
         let diff = self.app.diff(&old, &new)?;
 
         let mut written_html = Vec::new();
-        if let Some(html_dir) = opt_str(args, "html_out") {
+        if let Some(html_dir) = html_out {
             let new_snap = GraphSnapshot::load_json(&new)?;
             let opts = ExportOptions {
                 max_html_nodes: None,
@@ -491,7 +557,7 @@ impl McpToolModule for DiffToolsModule {
             };
             let files = self
                 .app
-                .export_snapshot(&new_snap, "html", Path::new(html_dir), &opts)?;
+                .export_snapshot(&new_snap, "html", &html_dir, &opts)?;
             written_html = files.into_iter().map(|p| p.display().to_string()).collect();
         }
 
@@ -507,12 +573,12 @@ impl McpToolModule for DiffToolsModule {
 
 pub struct VerifyToolsModule {
     app: Arc<LatticeApp>,
-    root: PathBuf,
+    guard: WorkspacePathGuard,
 }
 
 impl VerifyToolsModule {
-    pub fn new(app: Arc<LatticeApp>, root: PathBuf) -> Self {
-        Self { app, root }
+    pub fn new(app: Arc<LatticeApp>, guard: WorkspacePathGuard) -> Self {
+        Self { app, guard }
     }
 }
 
@@ -548,9 +614,10 @@ impl McpToolModule for VerifyToolsModule {
     fn call(&self, name: &str, args: &Value) -> Result<Value> {
         match name {
             "lattice_verify_context" => {
-                let target = opt_str(args, "root")
-                    .map(PathBuf::from)
-                    .unwrap_or_else(|| self.root.clone());
+                let target = match opt_str(args, "root") {
+                    Some(p) => self.guard.resolve_read_path(Path::new(p))?,
+                    None => self.guard.root().to_path_buf(),
+                };
                 let report = self.app.verify_context(&target)?;
                 Ok(serde_json::to_value(report)?)
             }
@@ -574,12 +641,12 @@ pub fn federation_tools_descriptor() -> ServiceDescriptor {
 /// MCP surface for multi-repo monorepo federation (`lattice_federate`).
 pub struct FederationToolsModule {
     app: Arc<LatticeApp>,
-    root: PathBuf,
+    guard: WorkspacePathGuard,
 }
 
 impl FederationToolsModule {
-    pub fn new(app: Arc<LatticeApp>, root: PathBuf) -> Self {
-        Self { app, root }
+    pub fn new(app: Arc<LatticeApp>, guard: WorkspacePathGuard) -> Self {
+        Self { app, guard }
     }
 }
 
@@ -611,20 +678,24 @@ impl McpToolModule for FederationToolsModule {
         if name != "lattice_federate" {
             return Err(anyhow!("unknown tool '{name}' in FederationToolsModule"));
         }
-        let root = opt_str(args, "root")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| self.root.clone());
-        let out_dir = opt_str(args, "out")
+        let root = match opt_str(args, "root") {
+            Some(p) => self.guard.resolve_read_path(Path::new(p))?,
+            None => self.guard.root().to_path_buf(),
+        };
+        let raw_out = opt_str(args, "out")
             .map(PathBuf::from)
             .unwrap_or_else(|| root.join(".lattice").join("federated"));
+        let out_dir = self.guard.resolve_write_path(&raw_out)?;
         let preset = match opt_str(args, "preset") {
-            Some(p) => PipelinePreset::from_str(p)?,
+            Some(p) => p.parse()?,
             None => PipelinePreset::Federated,
         };
         let mut repos = Vec::new();
         if let Some(arr) = args.get("repos").and_then(|v| v.as_array()) {
             for item in arr.iter().filter_map(|v| v.as_str()) {
-                repos.push(crate::federation::parse_repo_spec(item, &root)?);
+                let mut target = crate::federation::parse_repo_spec(item, &root)?;
+                target.root = self.guard.resolve_read_path(&target.root)?;
+                repos.push(target);
             }
         }
         let mut formats = Vec::new();
@@ -694,12 +765,17 @@ fn parse_node_kind_opt(raw: Option<&str>) -> Result<Option<lattice_core::NodeKin
 /// MCP surface for deterministic BM25 + structural-centrality semantic search (`lattice_search`).
 pub struct SemanticToolsModule {
     app: Arc<LatticeApp>,
+    guard: WorkspacePathGuard,
     default_graph: PathBuf,
 }
 
 impl SemanticToolsModule {
-    pub fn new(app: Arc<LatticeApp>, default_graph: PathBuf) -> Self {
-        Self { app, default_graph }
+    pub fn new(app: Arc<LatticeApp>, guard: WorkspacePathGuard, default_graph: PathBuf) -> Self {
+        Self {
+            app,
+            guard,
+            default_graph,
+        }
     }
 }
 
@@ -732,14 +808,14 @@ impl McpToolModule for SemanticToolsModule {
             return Err(anyhow!("unknown tool '{name}' in SemanticToolsModule"));
         }
         let query = req_str(args, "query")?;
-        let graph_path = graph_path_from_args(&self.default_graph, args);
+        let graph_path = resolve_graph_path(&self.guard, &self.default_graph, args)?;
         let opts = lattice_graph::SemanticSearchOptions {
             limit: opt_usize(args, "limit", 20),
             repo: opt_str(args, "repo").map(str::to_string),
             language: opt_str(args, "language").map(str::to_string),
             kind: parse_node_kind_opt(opt_str(args, "kind"))?,
         };
-        let hits = self.app.search_semantic(&graph_path, &query, &opts)?;
+        let hits = self.app.search_semantic(&graph_path, query, &opts)?;
         Ok(json!({ "hits": hits }))
     }
 }
@@ -747,11 +823,12 @@ impl McpToolModule for SemanticToolsModule {
 /// MCP surface for PR blast-radius risk analysis between two graph snapshots (`lattice_pr_impact`).
 pub struct PrImpactToolsModule {
     app: Arc<LatticeApp>,
+    guard: WorkspacePathGuard,
 }
 
 impl PrImpactToolsModule {
-    pub fn new(app: Arc<LatticeApp>) -> Self {
-        Self { app }
+    pub fn new(app: Arc<LatticeApp>, guard: WorkspacePathGuard) -> Self {
+        Self { app, guard }
     }
 }
 
@@ -783,8 +860,12 @@ impl McpToolModule for PrImpactToolsModule {
             return Err(anyhow!("unknown tool '{name}' in PrImpactToolsModule"));
         }
         let req = crate::pr_impact::PrImpactRequest {
-            old_graph: PathBuf::from(req_str(args, "old")?),
-            new_graph: PathBuf::from(req_str(args, "new")?),
+            old_graph: self
+                .guard
+                .resolve_read_path(Path::new(req_str(args, "old")?))?,
+            new_graph: self
+                .guard
+                .resolve_read_path(Path::new(req_str(args, "new")?))?,
             depth: opt_usize(args, "depth", 3),
             max_items: opt_usize(args, "max_items", 25),
         };
@@ -802,19 +883,19 @@ impl McpToolModule for PrImpactToolsModule {
 /// MCP surface for discovering and orchestrating external SCIP indexers (`lattice_scip`).
 pub struct ScipToolsModule {
     app: Arc<LatticeApp>,
-    root: PathBuf,
+    guard: WorkspacePathGuard,
     default_out: PathBuf,
 }
 
 impl ScipToolsModule {
-    pub fn new(app: Arc<LatticeApp>, root: PathBuf, default_graph: PathBuf) -> Self {
+    pub fn new(app: Arc<LatticeApp>, guard: WorkspacePathGuard, default_graph: PathBuf) -> Self {
         let default_out = default_graph
             .parent()
             .map(Path::to_path_buf)
-            .unwrap_or_else(|| root.join(".lattice"));
+            .unwrap_or_else(|| guard.root().join(".lattice"));
         Self {
             app,
-            root,
+            guard,
             default_out,
         }
     }
@@ -846,16 +927,18 @@ impl McpToolModule for ScipToolsModule {
         if name != "lattice_scip" {
             return Err(anyhow!("unknown tool '{name}' in ScipToolsModule"));
         }
-        let root = opt_str(args, "root")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| self.root.clone());
-        let out_dir = opt_str(args, "out")
+        let root = match opt_str(args, "root") {
+            Some(p) => self.guard.resolve_read_path(Path::new(p))?,
+            None => self.guard.root().to_path_buf(),
+        };
+        let raw_out = opt_str(args, "out")
             .map(PathBuf::from)
             .unwrap_or_else(|| self.default_out.clone());
+        let out_dir = self.guard.resolve_write_path(&raw_out)?;
         let mut languages = Vec::new();
         if let Some(arr) = args.get("languages").and_then(|v| v.as_array()) {
             for item in arr.iter().filter_map(|v| v.as_str()) {
-                languages.push(crate::scip_runner::ScipLanguage::from_str(item)?);
+                languages.push(item.parse()?);
             }
         }
         let report = self.app.scip_run(&crate::scip_runner::ScipRunRequest {

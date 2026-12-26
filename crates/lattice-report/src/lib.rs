@@ -8,8 +8,7 @@ pub use exporters::{
 pub use registry::ExporterRegistry;
 
 use anyhow::{bail, Context, Result};
-use lattice_core::{ExportBundle, ExportOptions, GraphExporter, GraphSnapshot};
-use std::fs;
+use lattice_core::{safe_io, ExportBundle, ExportOptions, GraphExporter, GraphSnapshot};
 use std::path::Path;
 
 /// Render a Graphify-compatible `GRAPH_REPORT.md` architecture summary.
@@ -32,15 +31,9 @@ fn write_single_export(
     snap: &GraphSnapshot,
     path: &Path,
 ) -> Result<()> {
-    if let Some(parent) = path.parent() {
-        if !parent.as_os_str().is_empty() {
-            fs::create_dir_all(parent)?;
-        }
-    }
     match exporter.export(snap, &ExportOptions::default())? {
-        ExportBundle::Single { bytes, .. } => {
-            fs::write(path, bytes).with_context(|| format!("failed to write {}", path.display()))
-        }
+        ExportBundle::Single { bytes, .. } => safe_io::write_file_atomic(path, &bytes)
+            .with_context(|| format!("failed to write {}", path.display())),
         ExportBundle::Multi(_) => bail!(
             "exporter '{}' produced multi-file bundle for single-file path {}",
             exporter.format_id(),
@@ -58,6 +51,7 @@ mod tests {
         GRAPH_SCHEMA_VERSION,
     };
     use std::collections::BTreeMap;
+    use std::fs;
     use std::path::PathBuf;
     use std::sync::Arc;
     use tempfile::tempdir;
@@ -531,5 +525,64 @@ mod tests {
             let b = reg.export(id, &snap, &ExportOptions::default()).unwrap();
             assert_eq!(a, b, "exporter '{id}' must be deterministic");
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_bundle_and_single_writers_reject_symlinks_without_modifying_external_targets() {
+        use std::fs;
+        use std::os::unix::fs::symlink;
+
+        let dir = tempdir().unwrap();
+        let out_dir = dir.path().join("out");
+        let outside = dir.path().join("outside");
+        fs::create_dir_all(&out_dir).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+
+        let canary = outside.join("overwrite_target.txt");
+        fs::write(&canary, "ORIGINAL_CANARY_CONTENT\n").unwrap();
+
+        let snap = sample_snapshot();
+        let reg = ExporterRegistry::default_builtin();
+        let json_bundle = reg
+            .export("json", &snap, &ExportOptions::default())
+            .unwrap();
+        let obsidian_bundle = reg
+            .export("obsidian", &snap, &ExportOptions::default())
+            .unwrap();
+
+        // 1. Symlinked target file under out_dir
+        let linked_graph = out_dir.join("graph.json");
+        symlink(&canary, &linked_graph).unwrap();
+        let err = ExporterRegistry::write_bundle(&json_bundle, &out_dir).unwrap_err();
+        assert!(format!("{err:#}").contains("symlink"));
+        assert_eq!(
+            fs::read_to_string(&canary).unwrap(),
+            "ORIGINAL_CANARY_CONTENT\n"
+        );
+
+        // 2. Symlinked out_dir itself
+        let linked_out = dir.path().join("linked_out");
+        symlink(&outside, &linked_out).unwrap();
+        let err = ExporterRegistry::write_bundle(&json_bundle, &linked_out).unwrap_err();
+        assert!(format!("{err:#}").contains("symlink"));
+        assert!(!outside.join("graph.json").exists());
+
+        // 3. Symlinked intermediate directory for multi-file Obsidian bundle
+        let linked_obsidian = out_dir.join("obsidian");
+        symlink(&outside, &linked_obsidian).unwrap();
+        let err = ExporterRegistry::write_bundle(&obsidian_bundle, &out_dir).unwrap_err();
+        assert!(format!("{err:#}").contains("symlink"));
+        assert!(!outside.join("INDEX.md").exists());
+
+        // 4. Direct markdown/html single-file helper rejects symlink target
+        let linked_md = out_dir.join("GRAPH_REPORT.md");
+        symlink(&canary, &linked_md).unwrap();
+        let err = write_markdown_report(&snap, &linked_md).unwrap_err();
+        assert!(format!("{err:#}").contains("symlink"));
+        assert_eq!(
+            fs::read_to_string(&canary).unwrap(),
+            "ORIGINAL_CANARY_CONTENT\n"
+        );
     }
 }

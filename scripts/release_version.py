@@ -16,6 +16,7 @@ from typing import Iterable, Optional
 import unittest
 
 BASE_SEMVER_RE = re.compile(r"^([0-9]+)\.([0-9]+)\.([0-9]+)$")
+WORKSPACE_SEMVER_RE = re.compile(r"^([0-9]+)\.([0-9]+)\.([0-9]+)(?:-dev)?$")
 TAG_SEMVER_RE = re.compile(r"^v([0-9]+)\.([0-9]+)\.([0-9]+)(?:-rc\.([1-9][0-9]*))?$")
 
 
@@ -41,6 +42,14 @@ def parse_base_semver(raw: str) -> tuple[int, int, int]:
     m = BASE_SEMVER_RE.match(cleaned)
     if not m:
         raise ValueError(f"Invalid SemVer '{cleaned}' (expected strict X.Y.Z)")
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3)))
+
+
+def parse_workspace_semver(raw: str) -> tuple[int, int, int]:
+    cleaned = raw.strip()
+    m = WORKSPACE_SEMVER_RE.match(cleaned)
+    if not m:
+        raise ValueError(f"Invalid workspace SemVer '{cleaned}' (expected X.Y.Z or X.Y.Z-dev)")
     return (int(m.group(1)), int(m.group(2)), int(m.group(3)))
 
 
@@ -205,12 +214,12 @@ def verify_workspace(root: Path, expected: Optional[str] = None) -> tuple[str, d
     if not version_path.is_file():
         raise ValueError(f"Missing VERSION file at {version_path}")
     version_str = version_path.read_text(encoding="utf-8").strip()
-    parse_base_semver(version_str)
+    parse_workspace_semver(version_str)
     discovered["VERSION"] = version_str
 
     target_version = version_str
     if expected is not None:
-        parse_base_semver(expected)
+        parse_workspace_semver(expected)
         target_version = expected.strip()
         if version_str != target_version:
             errors.append(f"VERSION is '{version_str}', expected '{target_version}'")
@@ -288,7 +297,7 @@ def verify_workspace(root: Path, expected: Optional[str] = None) -> tuple[str, d
 
 
 def sync_workspace(root: Path, new_version: str) -> str:
-    parse_base_semver(new_version)
+    parse_workspace_semver(new_version)
     clean_ver = new_version.strip()
 
     (root / "VERSION").write_text(f"{clean_ver}\n", encoding="utf-8")
@@ -329,7 +338,7 @@ def compute_next_rc(
     point_tags: Iterable[str],
 ) -> tuple[Optional[str], bool]:
     """Determines the next RC tag (or reuses existing RC on HEAD, or returns None if released)."""
-    base_tuple = parse_base_semver(base_version)
+    base_tuple = parse_workspace_semver(base_version)
     parsed_point = [p for p in (parse_tag(t) for t in point_tags) if p is not None]
 
     if any(p.rc is None for p in parsed_point):
@@ -448,7 +457,7 @@ def resolve_rc_from_git(root: Path, rc_input: str, main_ref: str) -> tuple[str, 
         )
 
     sha_version_raw = git_stdout(root, ["show", f"{sha}:VERSION"])
-    sha_version_tuple = parse_base_semver(sha_version_raw)
+    sha_version_tuple = parse_workspace_semver(sha_version_raw)
     if parsed_target.base_tuple < sha_version_tuple:
         raise ValueError(
             f"RC tag '{target_tag}' base version {parsed_target.base_str} is older than "
@@ -619,6 +628,20 @@ class ReleaseVersionTests(unittest.TestCase):
             select_stale_rc_releases(_flatten_release_payload(nested), keep=4),
             ["v0.1.0-rc.1"],
         )
+
+    def test_dev_workspace_semver(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._write_synthetic_workspace(root, ver="0.1.0")
+            self.assertEqual(sync_workspace(root, "0.2.0-dev"), "0.2.0-dev")
+            ver, _ = verify_workspace(root, expected="0.2.0-dev")
+            self.assertEqual(ver, "0.2.0-dev")
+            self.assertEqual(
+                compute_next_rc("0.2.0-dev", ["v0.1.0", "v0.2.0-dev.1"], ["v0.2.0-dev.1"]),
+                ("v0.2.0-rc.1", False),
+            )
+            with self.assertRaises(ValueError):
+                parse_workspace_semver("0.2.0-beta")
 
 
 def main(argv: list[str]) -> int:

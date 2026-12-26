@@ -6,15 +6,15 @@ license.workspace = true
 rust-version.workspace = true
 
 [features]
-ast-core = ["dep:tree-sitter"]
-lang-rust = ["ast-core", "dep:tree-sitter-rust"]
-lang-dart = ["ast-core", "dep:tree-sitter-dart"]
-lang-go = ["ast-core", "dep:tree-sitter-go"]
-lang-python = ["ast-core", "dep:tree-sitter-python"]
-lang-js-ts = ["ast-core", "dep:tree-sitter-typescript", "dep:tree-sitter-javascript"]
-lang-proto = ["ast-core", "dep:tree-sitter-proto"]
-lang-html = ["ast-core", "dep:tree-sitter-html"]
-lang-css = ["ast-core", "dep:tree-sitter-css"]
+ast-core = ["dep:lattice-ts-spine", "dep:tree-sitter"]
+lang-rust = ["ast-core", "dep:lattice-lang-rust"]
+lang-dart = ["ast-core", "dep:lattice-lang-dart"]
+lang-go = ["ast-core", "dep:lattice-lang-go"]
+lang-python = ["ast-core", "dep:lattice-lang-python"]
+lang-js-ts = ["ast-core", "dep:lattice-lang-js-ts"]
+lang-proto = ["ast-core", "dep:lattice-lang-proto"]
+lang-html = ["ast-core", "dep:lattice-lang-html"]
+lang-css = ["ast-core", "dep:lattice-lang-css"]
 docs-md = []
 docs-yaml = ["dep:serde_yaml_ng"]
 docs-json = []
@@ -22,6 +22,7 @@ corpus-scip = []
 corpus-manifests = []
 corpus-git = []
 plugin-subprocess = []
+fallback-generic = []
 default = [
     "lang-rust",
     "lang-dart",
@@ -38,25 +39,27 @@ default = [
     "corpus-manifests",
     "corpus-git",
     "plugin-subprocess",
+    "fallback-generic",
 ]
 
 [dependencies]
 anyhow.workspace = true
 ignore.workspace = true
 lattice-core.workspace = true
+lattice-ts-spine = { workspace = true, optional = true }
+lattice-lang-css = { workspace = true, optional = true }
+lattice-lang-dart = { workspace = true, optional = true }
+lattice-lang-go = { workspace = true, optional = true }
+lattice-lang-html = { workspace = true, optional = true }
+lattice-lang-js-ts = { workspace = true, optional = true }
+lattice-lang-proto = { workspace = true, optional = true }
+lattice-lang-python = { workspace = true, optional = true }
+lattice-lang-rust = { workspace = true, optional = true }
+prost.workspace = true
 rayon.workspace = true
 serde_json.workspace = true
 serde_yaml_ng = { workspace = true, optional = true }
 tree-sitter = { workspace = true, optional = true }
-tree-sitter-css = { workspace = true, optional = true }
-tree-sitter-dart = { workspace = true, optional = true }
-tree-sitter-go = { workspace = true, optional = true }
-tree-sitter-html = { workspace = true, optional = true }
-tree-sitter-javascript = { workspace = true, optional = true }
-tree-sitter-proto = { workspace = true, optional = true }
-tree-sitter-python = { workspace = true, optional = true }
-tree-sitter-rust = { workspace = true, optional = true }
-tree-sitter-typescript = { workspace = true, optional = true }
 
 [dev-dependencies]
 tempfile.workspace = true

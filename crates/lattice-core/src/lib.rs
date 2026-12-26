@@ -1,8 +1,16 @@
 #![forbid(unsafe_code)]
 
+pub mod adapter;
+mod adapter_proto;
+pub mod overlay;
+pub mod safe_io;
 pub mod service;
+pub mod spine;
 
+pub use adapter::*;
+pub use overlay::*;
 pub use service::*;
+pub use spine::*;
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -208,11 +216,8 @@ impl GraphSnapshot {
     }
 
     pub fn save_json(&self, path: &Path) -> Result<()> {
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)?;
-        }
         let encoded = self.to_json_pretty()?;
-        fs::write(path, encoded)
+        safe_io::write_file_atomic(path, encoded.as_bytes())
             .with_context(|| format!("failed to write graph JSON to {}", path.display()))
     }
 
@@ -260,7 +265,7 @@ impl ExtractionCache {
     }
 
     pub fn load(path: &Path) -> Self {
-        if let Ok(raw) = fs::read_to_string(path) {
+        if let Ok(Some(raw)) = safe_io::read_non_symlink_to_string(path) {
             if let Ok(cache) = serde_json::from_str::<Self>(&raw) {
                 if cache.schema_version == GRAPH_SCHEMA_VERSION {
                     return cache;
@@ -271,11 +276,8 @@ impl ExtractionCache {
     }
 
     pub fn save(&self, path: &Path) -> Result<()> {
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)?;
-        }
         let encoded = serde_json::to_string(self)?;
-        fs::write(path, encoded)
+        safe_io::write_file_atomic(path, encoded.as_bytes())
             .with_context(|| format!("failed to write cache to {}", path.display()))
     }
 }
@@ -484,5 +486,79 @@ mod tests {
         assert!(parsed_snap.diagnostics.is_empty());
         assert!(parsed_snap.extensions.is_empty());
         assert!(parsed_snap.meta.is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn save_json_and_cache_reject_symlink_targets_without_modifying_external_files() {
+        use std::os::unix::fs::symlink;
+
+        let dir = tempdir().unwrap();
+        let repo = dir.path().join("repo");
+        let outside = dir.path().join("outside");
+        fs::create_dir_all(repo.join(".lattice")).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+
+        let graph_canary = outside.join("graph_target.txt");
+        let cache_canary = outside.join("cache_target.txt");
+        fs::write(&graph_canary, "ORIGINAL_GRAPH_CANARY\n").unwrap();
+        fs::write(&cache_canary, "ORIGINAL_CACHE_CANARY\n").unwrap();
+
+        let graph_link = repo.join(".lattice/graph.json");
+        let cache_link = repo.join(".lattice/cache.json");
+        symlink(&graph_canary, &graph_link).unwrap();
+        symlink(&cache_canary, &cache_link).unwrap();
+
+        let snap = GraphSnapshot {
+            directed: true,
+            multigraph: false,
+            schema_version: GRAPH_SCHEMA_VERSION.to_string(),
+            root: ".".to_string(),
+            stats: GraphStats {
+                total_files: 0,
+                total_nodes: 0,
+                total_edges: 0,
+                extracted_edges: 0,
+                inferred_edges: 0,
+                ambiguous_edges: 0,
+                communities: 0,
+                languages: BTreeMap::new(),
+            },
+            nodes: vec![],
+            links: vec![],
+            communities: vec![],
+            god_nodes: vec![],
+            surprising_bridges: vec![],
+            import_cycles: vec![],
+            diagnostics: vec![],
+            extensions: BTreeMap::new(),
+            meta: BTreeMap::new(),
+        };
+
+        let err = snap.save_json(&graph_link).unwrap_err();
+        assert!(format!("{err:#}").contains("symlink"));
+        assert_eq!(
+            fs::read_to_string(&graph_canary).unwrap(),
+            "ORIGINAL_GRAPH_CANARY\n"
+        );
+
+        let cache = ExtractionCache::new();
+        let err = cache.save(&cache_link).unwrap_err();
+        assert!(format!("{err:#}").contains("symlink"));
+        assert_eq!(
+            fs::read_to_string(&cache_canary).unwrap(),
+            "ORIGINAL_CACHE_CANARY\n"
+        );
+
+        // ExtractionCache::load should also ignore symlinked cache files.
+        let loaded = ExtractionCache::load(&cache_link);
+        assert!(loaded.files.is_empty());
+
+        // Symlinked output directory must also be rejected.
+        let linked_dir = repo.join("linked_out");
+        symlink(&outside, &linked_dir).unwrap();
+        let err = snap.save_json(&linked_dir.join("graph.json")).unwrap_err();
+        assert!(format!("{err:#}").contains("symlink"));
+        assert!(!outside.join("graph.json").exists());
     }
 }

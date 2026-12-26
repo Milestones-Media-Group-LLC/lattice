@@ -3,9 +3,22 @@
 #[cfg(feature = "ast-core")]
 pub mod ast;
 pub mod extractors;
+pub mod factory;
+pub mod fingerprint;
+pub mod spine;
 
 #[cfg(feature = "ast-core")]
 pub use ast::tree_sitter;
+#[cfg(feature = "fallback-generic")]
+pub use extractors::generic::{
+    fallback_language_for_ext, fallback_language_for_name, GenericFallbackStrategy,
+    GENERIC_FALLBACK_EXTENSIONS,
+};
+pub use factory::AdapterFactory;
+pub use fingerprint::{
+    builtin_fingerprints, profile_for_language, FusionConfig, PairwiseSeparation, RidgeIdentifier,
+};
+pub use spine::SpineAdapter;
 
 #[cfg(feature = "corpus-git")]
 pub use extractors::git::{GitHistoryConfig, GitHistoryCorpusExtractor};
@@ -17,8 +30,9 @@ pub use extractors::scip::{decode_scip_index, ScipCorpusExtractor};
 use anyhow::{anyhow, Result};
 use ignore::WalkBuilder;
 use lattice_core::{
-    contract_version_satisfies, normalize_rel, sha256_hex, validate_provenance, CorpusExtractor,
-    ExtractionCache, FileExtraction, FileExtractor, FileInput, ServiceBoundary, ServiceDescriptor,
+    contract_version_satisfies, normalize_rel, safe_io, sha256_hex, validate_provenance,
+    AdapterCapability, AdapterManifest, CorpusExtractor, ExtractionCache, FileAnalysis,
+    FileExtraction, FileExtractor, FileInput, ServiceBoundary, ServiceDescriptor,
     ServiceDiagnostic, ServiceKind, GRAPH_SCHEMA_VERSION,
 };
 use rayon::prelude::*;
@@ -64,61 +78,37 @@ impl ExtractorRegistry {
 
     /// Construct a registry populated with all compiled-in feature-gated extractors.
     pub fn default_builtin() -> Self {
-        #[allow(unused_mut)]
-        let mut reg = Self::new();
+        AdapterFactory::default_registry()
+    }
 
-        #[cfg(feature = "lang-rust")]
-        reg.register_file(Arc::new(extractors::rust::RustExtractor))
-            .expect("valid built-in RustExtractor");
-        #[cfg(feature = "lang-dart")]
-        reg.register_file(Arc::new(extractors::dart::DartExtractor))
-            .expect("valid built-in DartExtractor");
-        #[cfg(feature = "lang-go")]
-        reg.register_file(Arc::new(extractors::go::GoExtractor))
-            .expect("valid built-in GoExtractor");
-        #[cfg(feature = "lang-python")]
-        reg.register_file(Arc::new(extractors::python::PythonExtractor))
-            .expect("valid built-in PythonExtractor");
-        #[cfg(feature = "lang-js-ts")]
-        {
-            reg.register_file(Arc::new(extractors::js_ts::TypeScriptExtractor))
-                .expect("valid built-in TypeScriptExtractor");
-            reg.register_file(Arc::new(extractors::js_ts::TsxExtractor))
-                .expect("valid built-in TsxExtractor");
-            reg.register_file(Arc::new(extractors::js_ts::JavaScriptExtractor))
-                .expect("valid built-in JavaScriptExtractor");
+    /// Validate and instantiate an [`AdapterManifest`] via [`AdapterFactory`] and register it.
+    pub fn register_manifest(&mut self, manifest: AdapterManifest) -> Result<()> {
+        let adapter = AdapterFactory::from_manifest(manifest)?;
+        self.register_file(adapter)
+    }
+
+    /// Mount all extractors exported by a self-contained [`lattice_core::LanguagePackage`] language package.
+    pub fn register_language_package(
+        &mut self,
+        pkg: &dyn lattice_core::LanguagePackage,
+    ) -> Result<()> {
+        for ext in pkg.extractors() {
+            self.register_file(ext)?;
         }
-        #[cfg(feature = "lang-proto")]
-        reg.register_file(Arc::new(extractors::proto::ProtoExtractor))
-            .expect("valid built-in ProtoExtractor");
-        #[cfg(feature = "lang-html")]
-        reg.register_file(Arc::new(extractors::html::HtmlExtractor))
-            .expect("valid built-in HtmlExtractor");
-        #[cfg(feature = "lang-css")]
-        reg.register_file(Arc::new(extractors::css::CssExtractor))
-            .expect("valid built-in CssExtractor");
-        #[cfg(feature = "docs-md")]
-        reg.register_file(Arc::new(extractors::markdown::MarkdownExtractor))
-            .expect("valid built-in MarkdownExtractor");
-        #[cfg(feature = "docs-yaml")]
-        reg.register_file(Arc::new(extractors::yaml::YamlExtractor))
-            .expect("valid built-in YamlExtractor");
-        #[cfg(feature = "docs-json")]
-        reg.register_file(Arc::new(extractors::json::JsonExtractor))
-            .expect("valid built-in JsonExtractor");
-        #[cfg(feature = "corpus-scip")]
-        reg.register_corpus(Arc::new(extractors::scip::ScipCorpusExtractor::default()))
-            .expect("valid built-in ScipCorpusExtractor");
-        #[cfg(feature = "corpus-manifests")]
-        reg.register_corpus(Arc::new(extractors::manifest::ManifestCorpusExtractor))
-            .expect("valid built-in ManifestCorpusExtractor");
-        #[cfg(feature = "corpus-git")]
-        reg.register_corpus(Arc::new(
-            extractors::git::GitHistoryCorpusExtractor::default(),
-        ))
-        .expect("valid built-in GitHistoryCorpusExtractor");
+        Ok(())
+    }
 
-        reg
+    /// Dispatch a single file to its highest-priority matching adapter and return unified
+    /// [`FileAnalysis`] (graph + unknown edges + optional complexity).
+    pub fn analyze_file(
+        &self,
+        input: &FileInput<'_>,
+        requested: &[AdapterCapability],
+    ) -> Result<Option<FileAnalysis>> {
+        let Some(ext) = self.match_file(input.rel_path) else {
+            return Ok(None);
+        };
+        ext.analyze(input, requested).map(Some)
     }
 
     pub fn register_file(&mut self, ext: Arc<dyn FileExtractor>) -> Result<()> {
@@ -223,20 +213,21 @@ pub fn extract_corpus_with(
     cache: Option<&ExtractionCache>,
     registry: &ExtractorRegistry,
 ) -> Result<CorpusExtraction> {
+    let canonical_root = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
     let discovered = collect_files_for(root, registry);
 
     let outcomes: Vec<FileOutcome> = discovered
         .par_iter()
         .filter_map(|abs_path| {
-            let meta = fs::metadata(abs_path).ok()?;
-            if !meta.is_file() || meta.len() > MAX_FILE_BYTES {
-                return None;
-            }
-            let rel = abs_path.strip_prefix(root).ok()?;
+            let rel = abs_path
+                .strip_prefix(root)
+                .or_else(|_| abs_path.strip_prefix(&canonical_root))
+                .ok()?;
             let rel_str = normalize_rel(&rel.to_string_lossy());
             let extractor = registry.match_file(&rel_str)?;
             let desc = extractor.descriptor();
-            let bytes = fs::read(abs_path).ok()?;
+            let bytes =
+                safe_io::read_confined_file(&canonical_root, rel, Some(MAX_FILE_BYTES)).ok()??;
             let hash = sha256_hex(&bytes);
 
             if let Some(c) = cache {
@@ -424,6 +415,7 @@ pub fn collect_files(root: &Path) -> Vec<PathBuf> {
 }
 
 pub fn collect_files_for(root: &Path, registry: &ExtractorRegistry) -> Vec<PathBuf> {
+    let canonical_root = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
     let mut files = Vec::new();
     let walker = WalkBuilder::new(root)
         .hidden(false)
@@ -431,8 +423,11 @@ pub fn collect_files_for(root: &Path, registry: &ExtractorRegistry) -> Vec<PathB
         .git_global(false)
         .git_exclude(true)
         .filter_entry(|entry| {
+            if entry.depth() > 0 && entry.file_type().map(|t| t.is_symlink()).unwrap_or(false) {
+                return false;
+            }
             let name = entry.file_name().to_str().unwrap_or("");
-            if entry.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+            if entry.depth() > 0 && entry.file_type().map(|t| t.is_dir()).unwrap_or(false) {
                 return !matches!(
                     name,
                     ".git"
@@ -453,14 +448,22 @@ pub fn collect_files_for(root: &Path, registry: &ExtractorRegistry) -> Vec<PathB
         .build();
 
     for entry in walker.flatten() {
+        if entry.depth() == 0 {
+            continue;
+        }
+        if entry.file_type().map(|t| t.is_symlink()).unwrap_or(false) {
+            continue;
+        }
         let path = entry.path();
-        if path.is_file() {
-            if let Ok(rel) = path.strip_prefix(root) {
-                let rel_str = normalize_rel(&rel.to_string_lossy());
-                if registry.match_file(&rel_str).is_some() {
-                    files.push(path.to_path_buf());
-                }
-            }
+        let Ok(rel) = path.strip_prefix(root) else {
+            continue;
+        };
+        if !safe_io::is_confined_regular_file(&canonical_root, rel) {
+            continue;
+        }
+        let rel_str = normalize_rel(&rel.to_string_lossy());
+        if registry.match_file(&rel_str).is_some() {
+            files.push(path.to_path_buf());
         }
     }
     files.sort();
@@ -1042,5 +1045,97 @@ mod tests {
         );
         let err = bad_sub.extract(&input).unwrap_err();
         assert!(format!("{err:#}").contains("INV-01"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn collect_and_extract_skip_symlinks_escaping_root() {
+        use std::os::unix::fs::symlink;
+
+        let dir = tempdir().unwrap();
+        let root = dir.path().join("workspace");
+        let outside = dir.path().join("outside");
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+
+        fs::write(root.join("inside.stub"), "inside").unwrap();
+        fs::write(outside.join("secret.stub"), "outside_secret").unwrap();
+        fs::write(outside.join("canary.stub"), "canary_value").unwrap();
+        fs::write(root.join("inside.rs"), "pub fn inside_fn() {}\n").unwrap();
+        fs::write(outside.join("secret.rs"), "pub fn leaked_fn() {}\n").unwrap();
+        fs::write(outside.join("canary.yaml"), "secret: canary_value\n").unwrap();
+
+        symlink(outside.join("secret.stub"), root.join("linked_secret.stub")).unwrap();
+        symlink(outside.join("canary.stub"), root.join("linked_canary.stub")).unwrap();
+        symlink(root.join("inside.stub"), root.join("internal_link.stub")).unwrap();
+        symlink(outside.join("missing.stub"), root.join("dangling.stub")).unwrap();
+
+        symlink(outside.join("secret.rs"), root.join("linked_secret.rs")).unwrap();
+        symlink(outside.join("canary.yaml"), root.join("linked_canary.yaml")).unwrap();
+        symlink(root.join("inside.rs"), root.join("internal_link.rs")).unwrap();
+        symlink(outside.join("missing.rs"), root.join("dangling.rs")).unwrap();
+
+        let mut reg = ExtractorRegistry::new();
+        reg.register_file(Arc::new(StubExtractor::new(
+            "extractor.test.symlink_guard",
+            "0.1.0",
+            10,
+            "stub",
+        )))
+        .unwrap();
+
+        let stub_files = collect_files_for(&root, &reg);
+        let stub_rels: Vec<String> = stub_files
+            .iter()
+            .map(|p| normalize_rel(&p.strip_prefix(&root).unwrap().to_string_lossy()))
+            .collect();
+        assert!(stub_rels.contains(&"inside.stub".to_string()));
+        assert!(!stub_rels.contains(&"internal_link.stub".to_string()));
+        assert!(!stub_rels.contains(&"linked_secret.stub".to_string()));
+        assert!(!stub_rels.contains(&"linked_canary.stub".to_string()));
+        assert!(!stub_rels.contains(&"dangling.stub".to_string()));
+
+        let stub_corpus = extract_corpus_with(&root, None, &reg).unwrap();
+        let stub_extracted: Vec<&str> = stub_corpus
+            .extractions
+            .iter()
+            .map(|e| e.source_file.as_str())
+            .collect();
+        assert!(stub_extracted.contains(&"inside.stub"));
+        assert!(!stub_extracted.contains(&"internal_link.stub"));
+        assert!(!stub_extracted.contains(&"linked_secret.stub"));
+        assert!(!stub_extracted.contains(&"linked_canary.stub"));
+        assert!(!stub_extracted.contains(&"dangling.stub"));
+
+        let default_files = collect_files(&root);
+        let default_rels: Vec<String> = default_files
+            .iter()
+            .map(|p| normalize_rel(&p.strip_prefix(&root).unwrap().to_string_lossy()))
+            .collect();
+        if cfg!(feature = "lang-rust") {
+            assert!(default_rels.contains(&"inside.rs".to_string()));
+        }
+        assert!(!default_rels.contains(&"internal_link.rs".to_string()));
+        assert!(!default_rels.contains(&"linked_secret.rs".to_string()));
+        assert!(!default_rels.contains(&"linked_canary.yaml".to_string()));
+        assert!(!default_rels.contains(&"dangling.rs".to_string()));
+
+        let corpus = extract_corpus(&root, None).unwrap();
+        let extracted_files: Vec<&str> = corpus
+            .extractions
+            .iter()
+            .map(|e| e.source_file.as_str())
+            .collect();
+        if cfg!(feature = "lang-rust") {
+            assert!(extracted_files.contains(&"inside.rs"));
+        }
+        assert!(!extracted_files.contains(&"internal_link.rs"));
+        assert!(!extracted_files.contains(&"linked_secret.rs"));
+        assert!(!extracted_files.contains(&"linked_canary.yaml"));
+        assert!(!corpus
+            .extractions
+            .iter()
+            .flat_map(|e| e.nodes.iter())
+            .any(|n| n.label == "leaked_fn"));
     }
 }

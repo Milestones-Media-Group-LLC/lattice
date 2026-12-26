@@ -1,6 +1,6 @@
 pub mod http;
 
-pub use http::{McpHttpConfig, McpHttpServer};
+pub use http::{McpHttpConfig, McpHttpServer, DEFAULT_MAX_CONNECTIONS};
 
 use anyhow::{anyhow, Result};
 use lattice_core::{
@@ -9,10 +9,16 @@ use lattice_core::{
 };
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::{BufRead, Write};
+use std::io::{BufRead, ErrorKind, Read, Write};
 use std::sync::Arc;
 
 const DEFAULT_PROTOCOL_VERSION: &str = "2025-06-18";
+
+/// Maximum byte length allowed for a single stdio JSON-RPC line or HTTP request body (16 MiB).
+pub(crate) const MAX_STDIO_LINE_BYTES: usize = 16 * 1024 * 1024;
+
+/// Maximum reusable buffer capacity retained across stdio JSON-RPC requests (64 KiB).
+const STDIO_BUFFER_RETAIN_BYTES: usize = 64 * 1024;
 
 /// Metadata and JSON schema describing a single MCP tool exposed by a module.
 #[derive(Debug, Clone, PartialEq)]
@@ -242,14 +248,54 @@ impl McpServer {
     }
 
     /// Native stdio JSON-RPC 2.0 MCP server loop.
-    pub fn serve_stdio<R: BufRead, W: Write>(&self, mut reader: R, mut writer: W) -> Result<()> {
-        let mut line = String::new();
+    pub fn serve_stdio<R: BufRead, W: Write>(&self, reader: R, writer: W) -> Result<()> {
+        self.serve_stdio_with_max_line_bytes(reader, writer, MAX_STDIO_LINE_BYTES)
+    }
+
+    fn serve_stdio_with_max_line_bytes<R: BufRead, W: Write>(
+        &self,
+        mut reader: R,
+        mut writer: W,
+        max_line_bytes: usize,
+    ) -> Result<()> {
+        let mut buf = Vec::new();
         loop {
-            line.clear();
-            let n = reader.read_line(&mut line)?;
+            reset_line_buffer(&mut buf);
+            let limit = max_line_bytes.saturating_add(1) as u64;
+            let n = (&mut reader).take(limit).read_until(b'\n', &mut buf)?;
             if n == 0 {
                 break;
             }
+            if buf.len() > max_line_bytes && !buf.ends_with(b"\n") {
+                reset_line_buffer(&mut buf);
+                drain_until_newline(&mut reader)?;
+                let err = json!({
+                    "jsonrpc": "2.0",
+                    "id": Value::Null,
+                    "error": {
+                        "code": -32600,
+                        "message": format!(
+                            "invalid request: line exceeds maximum size of {max_line_bytes} bytes"
+                        )
+                    }
+                });
+                write_json_line(&mut writer, &err)?;
+                continue;
+            }
+
+            let line = match std::str::from_utf8(&buf) {
+                Ok(s) => s,
+                Err(e) => {
+                    let err = json!({
+                        "jsonrpc": "2.0",
+                        "id": Value::Null,
+                        "error": { "code": -32700, "message": format!("parse error: invalid UTF-8: {e}") }
+                    });
+                    write_json_line(&mut writer, &err)?;
+                    continue;
+                }
+            };
+
             let trimmed = line.trim();
             if trimmed.is_empty() {
                 continue;
@@ -268,12 +314,40 @@ impl McpServer {
                 }
             };
 
+            reset_line_buffer(&mut buf);
+
             if let Some(response) = self.handle_jsonrpc(&req)? {
                 write_json_line(&mut writer, &response)?;
             }
         }
 
         Ok(())
+    }
+}
+
+fn reset_line_buffer(buf: &mut Vec<u8>) {
+    buf.clear();
+    if buf.capacity() > STDIO_BUFFER_RETAIN_BYTES {
+        buf.shrink_to(STDIO_BUFFER_RETAIN_BYTES);
+    }
+}
+
+fn drain_until_newline<R: BufRead>(reader: &mut R) -> std::io::Result<()> {
+    loop {
+        let available = match reader.fill_buf() {
+            Ok(buf) => buf,
+            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        if available.is_empty() {
+            return Ok(());
+        }
+        if let Some(pos) = available.iter().position(|&b| b == b'\n') {
+            reader.consume(pos + 1);
+            return Ok(());
+        }
+        let len = available.len();
+        reader.consume(len);
     }
 }
 
@@ -639,5 +713,142 @@ mod tests {
             .unwrap();
         assert_eq!(call["result"]["isError"], false);
         assert_eq!(call["result"]["structuredContent"]["symbol"], "foo");
+    }
+
+    #[test]
+    fn stdio_accepts_line_at_exact_limit_with_and_without_newline() {
+        let server = McpServer::new();
+        let req = r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#;
+        let pad_len = MAX_STDIO_LINE_BYTES - req.len();
+
+        // Exact limit at EOF without trailing newline.
+        let mut exact_eof = vec![b' '; pad_len];
+        exact_eof.extend_from_slice(req.as_bytes());
+        assert_eq!(exact_eof.len(), MAX_STDIO_LINE_BYTES);
+
+        let mut out_eof = Vec::new();
+        server
+            .serve_stdio(Cursor::new(&exact_eof), &mut out_eof)
+            .unwrap();
+        let lines_eof: Vec<Value> = String::from_utf8(out_eof)
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(lines_eof.len(), 1);
+        assert_eq!(lines_eof[0]["id"], 1);
+        assert_eq!(lines_eof[0]["result"], json!({}));
+
+        // Exact limit with trailing newline.
+        exact_eof.push(b'\n');
+        let mut out_nl = Vec::new();
+        server
+            .serve_stdio(Cursor::new(&exact_eof), &mut out_nl)
+            .unwrap();
+        let lines_nl: Vec<Value> = String::from_utf8(out_nl)
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(lines_nl.len(), 1);
+        assert_eq!(lines_nl[0]["id"], 1);
+        assert_eq!(lines_nl[0]["result"], json!({}));
+    }
+
+    #[test]
+    fn stdio_rejects_oversized_line_without_newline() {
+        let server = McpServer::new();
+        let req = r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#;
+        let mut oversized = vec![b' '; MAX_STDIO_LINE_BYTES + 1 - req.len()];
+        oversized.extend_from_slice(req.as_bytes());
+        assert_eq!(oversized.len(), MAX_STDIO_LINE_BYTES + 1);
+
+        let mut output = Vec::new();
+        server
+            .serve_stdio(Cursor::new(&oversized), &mut output)
+            .unwrap();
+
+        let lines: Vec<Value> = String::from_utf8(output)
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0]["id"], Value::Null);
+        assert_eq!(lines[0]["error"]["code"], -32600);
+        assert!(lines[0]["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("exceeds maximum size"));
+        assert!(lines[0].get("result").is_none());
+    }
+
+    #[test]
+    fn stdio_rejects_oversized_line_with_newline_and_serves_next_request() {
+        let server = McpServer::new();
+        let req_oversized = r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#;
+        let req_next = r#"{"jsonrpc":"2.0","id":2,"method":"ping"}"#;
+
+        let mut input = vec![b' '; MAX_STDIO_LINE_BYTES + 1024];
+        input.extend_from_slice(req_oversized.as_bytes());
+        input.push(b'\n');
+        input.extend_from_slice(req_next.as_bytes());
+        input.push(b'\n');
+
+        let mut output = Vec::new();
+        server
+            .serve_stdio(Cursor::new(&input), &mut output)
+            .unwrap();
+
+        let lines: Vec<Value> = String::from_utf8(output)
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0]["id"], Value::Null);
+        assert_eq!(lines[0]["error"]["code"], -32600);
+        assert!(lines[0].get("result").is_none());
+
+        assert_eq!(lines[1]["id"], 2);
+        assert_eq!(lines[1]["result"], json!({}));
+    }
+
+    #[test]
+    fn stdio_rejects_multibyte_utf8_split_at_cap_as_oversized() {
+        let server = McpServer::new();
+        let limit = 64usize;
+        // Place a 4-byte UTF-8 emoji starting at byte 62 so byte 64 splits it mid-codepoint.
+        let mut input = vec![b' '; limit - 2];
+        input.extend_from_slice("🦀".as_bytes());
+        input.push(b'\n');
+
+        let mut output = Vec::new();
+        server
+            .serve_stdio_with_max_line_bytes(Cursor::new(&input), &mut output, limit)
+            .unwrap();
+
+        let lines: Vec<Value> = String::from_utf8(output)
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0]["error"]["code"], -32600);
+        assert!(lines[0]["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("exceeds maximum size"));
+    }
+
+    #[test]
+    fn reset_line_buffer_shrinks_oversized_capacity() {
+        let mut buf = Vec::with_capacity(STDIO_BUFFER_RETAIN_BYTES * 4);
+        buf.extend_from_slice(&vec![b'x'; STDIO_BUFFER_RETAIN_BYTES * 2]);
+        assert!(buf.capacity() > STDIO_BUFFER_RETAIN_BYTES);
+
+        reset_line_buffer(&mut buf);
+        assert!(buf.is_empty());
+        assert!(buf.capacity() <= STDIO_BUFFER_RETAIN_BYTES);
     }
 }

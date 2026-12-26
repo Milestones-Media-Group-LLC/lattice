@@ -1,0 +1,73 @@
+# proto-file: mmg/graph/v1/fingerprint.proto
+# proto-message: mmg.graph.v1.LanguageFingerprint
+
+schema_version: 1
+language: "shell"
+extensions: "sh"
+extensions: "bash"
+extensions: "zsh"
+shebang_interpreters: "sh"
+shebang_interpreters: "bash"
+shebang_interpreters: "zsh"
+ridges {
+  kind: RIDGE_KIND_LEXICAL_KEYWORDS
+  precision_weight: 1.5
+  features { key: "fi" weight: 0.95 }
+  features { key: "then" weight: 0.9 }
+  features { key: "elif" weight: 0.7 }
+  features { key: "esac" weight: 0.98 }
+  features { key: "done" weight: 0.9 }
+  features { key: "echo" weight: 0.85 }
+  features { key: "local" weight: 0.8 }
+  features { key: "pipefail" weight: 0.95 }
+}
+ridges {
+  kind: RIDGE_KIND_OPERATOR_BIGRAMS
+  precision_weight: 1.3
+  features { key: "[[" weight: 0.95 }
+  features { key: "]]" weight: 0.95 }
+  features { key: "$((" weight: 0.95 }
+  features { key: "$(" weight: 0.85 }
+}
+ridges {
+  kind: RIDGE_KIND_STRUCTURAL_GEOMETRY
+  precision_weight: 1.2
+  features { key: "semi_low" weight: 0.9 }
+  features { key: "shell_fi" weight: 0.98 }
+  features { key: "hash_comment" weight: 0.9 }
+}
+ridges {
+  kind: RIDGE_KIND_DECLARATION_SYNTAX
+  precision_weight: 1.1
+  features { key: "decl_function" weight: 0.7 }
+}
+ridges {
+  kind: RIDGE_KIND_IMPORT_ERROR_IDIOMS
+  precision_weight: 1.1
+  features { key: "imp_source" weight: 0.95 }
+}
+profile {
+  comment_style: COMMENT_STYLE_HASH
+  string_style: STRING_DELIMITER_STYLE_DOUBLE_AND_SINGLE
+  block_style: BLOCK_DELIMITER_STYLE_SHELL_FI
+  param_style: PARAM_SYNTAX_STYLE_UNTYPED
+  fn_keywords: "function"
+  import_prefixes: "source "
+  import_prefixes: ". "
+}
+tie_breakers {
+  id: "shell-vs-scripting"
+  competitor_languages: "python"
+  competitor_languages: "ruby"
+  competitor_languages: "php"
+  any_patterns: "set -euo pipefail"
+  any_patterns: "esac"
+  any_patterns: "[[ "
+  any_patterns: "then\n"
+  any_patterns: "fi\n"
+  any_patterns: "done\n"
+  forbidden_patterns: "<?php"
+  forbidden_patterns: "def "
+  forbidden_patterns: "class "
+  boost: 0.32
+}

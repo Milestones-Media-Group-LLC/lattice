@@ -1,7 +1,7 @@
 use crate::index::GraphIndex;
 use crate::resolvers::{RefResolver, ResolvedRef};
 use lattice_core::{
-    normalize_rel, Confidence, EdgeKind, Node, PendingRef, ServiceDescriptor, ServiceKind,
+    normalize_rel, Confidence, EdgeKind, PendingRef, ServiceDescriptor, ServiceKind,
     GRAPH_SCHEMA_VERSION,
 };
 
@@ -110,27 +110,6 @@ fn resolve_relative_path(source_file: &str, rel_target: &str) -> String {
     parts.join("/")
 }
 
-fn unique_suffix_match(idx: &GraphIndex, suffix: &str) -> Option<String> {
-    let norm = normalize_rel(suffix);
-    if norm.is_empty() {
-        return None;
-    }
-    let slash_suffix = format!("/{norm}");
-    let mut matches: Vec<&str> = idx
-        .file_id_by_path
-        .iter()
-        .filter(|(p, _)| *p == &norm || p.ends_with(&slash_suffix))
-        .map(|(_, id)| id.as_str())
-        .collect();
-    matches.sort_unstable();
-    matches.dedup();
-    if matches.len() == 1 {
-        Some(matches[0].to_string())
-    } else {
-        None
-    }
-}
-
 fn resolve_manifest_pending_ref(
     pref: &PendingRef,
     rest: &str,
@@ -162,10 +141,10 @@ fn resolve_manifest_pending_ref(
                 });
             }
         }
-        if let Some(fid) = unique_suffix_match(idx, &resolved) {
+        if let Some(fid) = idx.unique_file_by_suffix(&resolved) {
             if fid != pref.from_id {
                 return Some(ResolvedRef {
-                    target_id: fid,
+                    target_id: fid.to_string(),
                     confidence: Confidence::Extracted,
                     score: 0.96,
                     resolver: "manifest",
@@ -257,10 +236,10 @@ fn resolve_dart_source_import(pref: &PendingRef, idx: &GraphIndex) -> Option<Res
     }
 
     if !pkg_root.is_empty() {
-        if let Some(fid) = unique_suffix_match(idx, &lib_cand) {
+        if let Some(fid) = idx.unique_file_by_suffix(&lib_cand) {
             if fid != pref.from_id {
                 return Some(ResolvedRef {
-                    target_id: fid,
+                    target_id: fid.to_string(),
                     confidence: Confidence::Inferred,
                     score: 0.90,
                     resolver: "manifest",
@@ -268,20 +247,20 @@ fn resolve_dart_source_import(pref: &PendingRef, idx: &GraphIndex) -> Option<Res
             }
         }
     }
-    if let Some(fid) = unique_suffix_match(idx, &format!("lib/{rel}")) {
+    if let Some(fid) = idx.unique_file_by_suffix(&format!("lib/{rel}")) {
         if fid != pref.from_id {
             return Some(ResolvedRef {
-                target_id: fid,
+                target_id: fid.to_string(),
                 confidence: Confidence::Inferred,
                 score: 0.90,
                 resolver: "manifest",
             });
         }
     }
-    if let Some(fid) = unique_suffix_match(idx, &rel) {
+    if let Some(fid) = idx.unique_file_by_suffix(&rel) {
         if fid != pref.from_id {
             return Some(ResolvedRef {
-                target_id: fid,
+                target_id: fid.to_string(),
                 confidence: Confidence::Inferred,
                 score: 0.90,
                 resolver: "manifest",
@@ -452,43 +431,7 @@ fn resolve_go_source_import(pref: &PendingRef, idx: &GraphIndex) -> Option<Resol
         return None;
     }
 
-    let mut best_len = 0usize;
-    let mut best_matches: Vec<(&Node, &str)> = Vec::new();
-    for node in idx.package_nodes() {
-        let is_go = node.meta.get("package_ecosystem").and_then(|v| v.as_str()) == Some("go");
-        if !is_go {
-            continue;
-        }
-        let mod_path = node
-            .meta
-            .get("package_name")
-            .and_then(|v| v.as_str())
-            .unwrap_or(&node.label)
-            .trim();
-        if mod_path.is_empty() {
-            continue;
-        }
-        let prefix_match = import_path == mod_path
-            || (import_path.len() > mod_path.len()
-                && import_path.starts_with(mod_path)
-                && import_path.as_bytes()[mod_path.len()] == b'/');
-        if !prefix_match {
-            continue;
-        }
-        if mod_path.len() > best_len {
-            best_len = mod_path.len();
-            best_matches.clear();
-            best_matches.push((node, mod_path));
-        } else if mod_path.len() == best_len {
-            best_matches.push((node, mod_path));
-        }
-    }
-
-    if best_matches.len() != 1 {
-        return None;
-    }
-
-    let (pkg_node, mod_path) = best_matches[0];
+    let (pkg_node, mod_path) = idx.unique_go_module_for_import(&import_path)?;
     let subpkg = import_path
         .strip_prefix(mod_path)
         .unwrap_or("")
@@ -501,28 +444,7 @@ fn resolve_go_source_import(pref: &PendingRef, idx: &GraphIndex) -> Option<Resol
         .unwrap_or_default();
     let target_dir = join_root_rel(&pkg_root, subpkg);
 
-    let mut dir_files: Vec<(&str, &str)> = idx
-        .file_id_by_path
-        .iter()
-        .filter_map(|(path, id)| {
-            if id == &pref.from_id || !path.ends_with(".go") || path.ends_with("_test.go") {
-                return None;
-            }
-            let (dir, file) = match path.rsplit_once('/') {
-                Some((d, f)) => (d, f),
-                None => ("", path.as_str()),
-            };
-            if dir == target_dir.as_str() {
-                Some((file, id.as_str()))
-            } else {
-                None
-            }
-        })
-        .collect();
-    dir_files.sort_unstable();
-    dir_files.dedup();
-
-    if !dir_files.is_empty() {
+    if let Some(dir_files) = idx.go_files_in_dir(&target_dir) {
         let preferred_name = subpkg
             .rsplit('/')
             .next()
@@ -533,16 +455,23 @@ fn resolve_go_source_import(pref: &PendingRef, idx: &GraphIndex) -> Option<Resol
             .and_then(|pname| {
                 dir_files
                     .iter()
-                    .find(|(file, _)| *file == pname)
-                    .map(|(_, id)| *id)
+                    .find(|(file, id)| id != &pref.from_id && file == pname)
+                    .map(|(_, id)| id.as_str())
             })
-            .unwrap_or(dir_files[0].1);
-        return Some(ResolvedRef {
-            target_id: chosen.to_string(),
-            confidence: Confidence::Extracted,
-            score: 0.95,
-            resolver: "manifest",
-        });
+            .or_else(|| {
+                dir_files
+                    .iter()
+                    .find(|(_, id)| id != &pref.from_id)
+                    .map(|(_, id)| id.as_str())
+            });
+        if let Some(chosen) = chosen {
+            return Some(ResolvedRef {
+                target_id: chosen.to_string(),
+                confidence: Confidence::Extracted,
+                score: 0.95,
+                resolver: "manifest",
+            });
+        }
     }
 
     if pkg_node.id != pref.from_id {
@@ -591,10 +520,10 @@ fn resolve_proto_source_import(pref: &PendingRef, idx: &GraphIndex) -> Option<Re
             });
         }
     }
-    if let Some(fid) = unique_suffix_match(idx, &resolved) {
+    if let Some(fid) = idx.unique_file_by_suffix(&resolved) {
         if fid != pref.from_id {
             return Some(ResolvedRef {
-                target_id: fid,
+                target_id: fid.to_string(),
                 confidence: Confidence::Extracted,
                 score: 0.95,
                 resolver: "manifest",
@@ -607,7 +536,7 @@ fn resolve_proto_source_import(pref: &PendingRef, idx: &GraphIndex) -> Option<Re
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lattice_core::{file_node_id, symbol_node_id, FileExtraction, NodeKind};
+    use lattice_core::{file_node_id, symbol_node_id, FileExtraction, Node, NodeKind};
     use serde_json::json;
     use std::collections::BTreeMap;
 
@@ -1143,5 +1072,95 @@ mod tests {
         );
         assert_eq!(proto_cross.confidence, Confidence::Extracted);
         assert_eq!(proto_cross.score, 0.95);
+    }
+
+    #[test]
+    fn go_source_import_handles_self_edge_and_ambiguous_longest_module() {
+        let root_mod = pkg_node(
+            "acme/go.mod",
+            "go",
+            "github.com/example/acme",
+            "github.com/example/acme",
+            "acme",
+            1,
+        );
+        let dup_mod_a = pkg_node(
+            "acme/dup_a/go.mod",
+            "go",
+            "github.com/example/acme/dup",
+            "github.com/example/acme/dup",
+            "acme/dup_a",
+            1,
+        );
+        let dup_mod_b = pkg_node(
+            "acme/dup_b/go.mod",
+            "go",
+            "github.com/example/acme/dup",
+            "github.com/example/acme/dup",
+            "acme/dup_b",
+            1,
+        );
+
+        let idx = GraphIndex::build(&[
+            ext(
+                "acme/go.mod",
+                "go",
+                vec![file_node("acme/go.mod", "go"), root_mod.clone()],
+            ),
+            ext(
+                "acme/dup_a/go.mod",
+                "go",
+                vec![file_node("acme/dup_a/go.mod", "go"), dup_mod_a],
+            ),
+            ext(
+                "acme/dup_b/go.mod",
+                "go",
+                vec![file_node("acme/dup_b/go.mod", "go"), dup_mod_b],
+            ),
+            ext(
+                "acme/pkg/auth/auth.go",
+                "go",
+                vec![file_node("acme/pkg/auth/auth.go", "go")],
+            ),
+            ext(
+                "acme/pkg/auth/helper.go",
+                "go",
+                vec![file_node("acme/pkg/auth/helper.go", "go")],
+            ),
+            ext(
+                "acme/pkg/auth/auth_test.go",
+                "go",
+                vec![file_node("acme/pkg/auth/auth_test.go", "go")],
+            ),
+        ]);
+
+        // When `auth.go` imports its own package, self-edge exclusion picks `helper.go`.
+        let resolved = ManifestRefResolver
+            .resolve(
+                &PendingRef {
+                    from_id: file_node_id("acme/pkg/auth/auth.go"),
+                    target_name: "\"github.com/example/acme/pkg/auth\"".into(),
+                    relation: EdgeKind::Imports,
+                    source_file: "acme/pkg/auth/auth.go".into(),
+                    line: 3,
+                },
+                &idx,
+            )
+            .unwrap();
+        assert_eq!(resolved.target_id, file_node_id("acme/pkg/auth/helper.go"));
+
+        // Ambiguous longest module prefix returns None instead of falling back to root_mod.
+        assert!(ManifestRefResolver
+            .resolve(
+                &PendingRef {
+                    from_id: file_node_id("acme/pkg/auth/auth.go"),
+                    target_name: "\"github.com/example/acme/dup/sub\"".into(),
+                    relation: EdgeKind::Imports,
+                    source_file: "acme/pkg/auth/auth.go".into(),
+                    line: 4,
+                },
+                &idx,
+            )
+            .is_none());
     }
 }
