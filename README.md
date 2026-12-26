@@ -125,10 +125,27 @@ Every `--html` build emits a standalone, offline-ready `graph.html` with zero ex
 
 ## Measured Performance
 
-| Workload | Scale | Cold Build Output |
+Verified on `--release` builds (`15328f1`):
+
+| Workload | Scale | Cold Build Output / Latency |
 | --- | --- | --- |
-| **Lattice self-graph** (dogfood) | `76` files | `1,035` nodes &middot; `3,066` edges (`1,504` `EXTRACTED`, `1,451` `INFERRED`) &middot; `97` communities |
+| **Lattice self-graph** (dogfood) | `lattice` workspace | `2,168` nodes &middot; `5,906` links (`2,184` calls, `1,062` imports) &middot; **238 ms** |
+| **NFRD workspace** | polyglot Rust | `1,887` nodes &middot; `5,382` links (`2,375` calls, `1,100` imports) &middot; **218 ms** |
+| **Rosetta L1** (15 languages) | `15` files | `124` nodes &middot; `163` links (`54` calls) &middot; **18.7 ms** p50 (`26.9 ms` max) |
+| **Rosetta L2** (confusable/edge) | `4` languages | `19` nodes &middot; `18` links (`3` calls) &middot; **23.5 ms** p50 (`27.7 ms` max) |
+| **Rosetta L3** (extensionless tie-breaks) | `3` languages | `5` nodes &middot; `3` links (`1` call) &middot; **10.4 ms** p50 (`27.4 ms` max) |
 | **Milestones polyglot monorepo** | `13` subrepos &middot; `2,115` files | `31,638` nodes &middot; `53,847` edges (`3,093` cross-repo links) &middot; **~9 s** &middot; `0` diagnostics |
+
+### Dart 3 / Flutter Call-Owner Attribution (`lattice-lang-dart`)
+
+Self-contained Tier-1 `lattice-lang-dart` AST extraction across three real Dart 3 / Flutter repositories:
+
+| Repository | Dart Files | Symbols | Calls | `function` | `method` | `class`/`enum` | `file` | Fn/Method % | Imports | Heritage | Wall Time |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `projected` | 190 | 1,070 | 924 | 524 | 384 | 10 | 6 | **98.3%** | 606 | 21 | 441 ms |
+| `facetd` | 302 | 2,885 | 3,226 | 1,448 | 1,666 | 58 | 54 | **96.5%** | 822 | 296 | 887 ms |
+| `levite` | 485 | 5,642 | 6,853 | 2,999 | 3,692 | 100 | 62 | **97.6%** | 1,530 | 421 | 1,146 ms |
+| **Total** | **977** | **9,597** | **11,003** | **4,971** | **5,742** | **168** | **122** | **97.4%** | **2,958** | **738** | — |
 
 Incremental rebuilds re-use the SHA-256 `(content_hash, extractor_id, extractor_version)` cache in `out/cache.json` and only re-parse modified files.
 
@@ -171,12 +188,15 @@ Read the complete 19-tool catalog and curl examples in [MCP & AI Agents](docs/mc
 | [Nano-Service Architecture](docs/designs/nano-service-architecture.md) | Contributors | `L0`–`L3` design, invariants `INV-01..INV-08`, MFE host/bus |
 | [Brand & Visual Identity](docs/branding.md) | Design & docs | Color tokens, typography, logo clear space, SVG & PNG assets |
 
-## Workspace Layout (7 Crates)
+## Workspace Layout (Self-Contained Language Packages)
 
-| Layer | Crate | Role |
+| Layer | Crate / Path | Role |
 | --- | --- | --- |
-| `L0` | [`crates/lattice-core`](crates/lattice-core/Cargo.toml) | Canonical Graph IR (`Node`, `Edge`, `GraphSnapshot`, `GraphDiff`), `ServiceDescriptor`/`ServiceRegistry`, `ServiceBoundary`, and `ExtractionCache` |
-| `L1` | [`crates/lattice-extract`](crates/lattice-extract/Cargo.toml) | Feature-gated `tree-sitter`, docs, `corpus-scip`, `corpus-manifests`, `corpus-git` extractors, `SubprocessExtractor`, and parallel walker |
+| `L0` | [`crates/lattice-core`](crates/lattice-core/Cargo.toml) | Canonical Graph IR (`Node`, `Edge`, `GraphSnapshot`, `GraphDiff`), `LanguagePackage` / `SpineAdapter`, `ServiceDescriptor`/`ServiceRegistry`, `ServiceBoundary`, and `ExtractionCache` |
+| `L0` | [`crates/lattice-ts-spine`](crates/lattice-ts-spine/Cargo.toml) | Shared `tree-sitter` bounded parser/walker, complexity collector, unknown-edge scanner, and `TreeSitterStrategy` |
+| `L1` | `languages/lattice-lang-{css,dart,go,html,js-ts,proto,python,rust}` | 8 self-contained Tier-1 AST Language Packages (each with its own package-level integration test suite) |
+| `L1` | `languages/packs/<lang>/fingerprint.textproto` | 11 Tier-3 `.textproto` fingerprint packs powering `Coarse → Medium → Fine` signal fusion (`c`, `cpp`, `csharp`, `java`, `kotlin`, `php`, `ruby`, `shell`, `swift`, `xml`, `zig`) |
+| `L1` | [`crates/lattice-extract`](crates/lattice-extract/Cargo.toml) | Thin host shell composing feature-gated Language Packages, docs, `corpus-scip`, `corpus-manifests`, `corpus-git` extractors, `SubprocessExtractor`, and parallel walker |
 | `L1` | [`crates/lattice-graph`](crates/lattice-graph/Cargo.toml) | `GraphPipeline` presets, `RefResolver`s (`ManifestRefResolver`, `ScipRefResolver`, etc.), `ClusteringStrategy`, `AnalysisPass`, `SemanticIndex`, `QueryEngine` |
 | `L1` | [`crates/lattice-report`](crates/lattice-report/Cargo.toml) | `ExporterRegistry` (`json`, `markdown`, `html`, `obsidian`, `graphml`, `cypher`, `mermaid`) and zero-CDN LOD Shadow-DOM `graph.html` |
 | `L1` | [`crates/lattice-mcp`](crates/lattice-mcp/Cargo.toml) | Pure JSON-RPC 2.0 `McpServer` router (`stdio` + pure-std `HTTP/SSE` transport) and `McpToolModule` trait |
