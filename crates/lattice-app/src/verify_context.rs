@@ -47,7 +47,7 @@ pub fn run_verify_context(root: &Path) -> Result<VerifyContextReport> {
     }
 
     for yaml_rel in &yaml_files {
-        let rel = yaml_rel.display().to_string();
+        let rel = format_rel_posix(yaml_rel);
         let raw = match read_confined_utf8(&canonical_root, yaml_rel, &rel) {
             Ok(s) => s,
             Err(msg) => {
@@ -98,7 +98,7 @@ pub fn run_verify_context(root: &Path) -> Result<VerifyContextReport> {
     }
 
     for md_rel in &md_files {
-        let rel = md_rel.display().to_string();
+        let rel = format_rel_posix(md_rel);
         let raw = match read_confined_utf8(&canonical_root, md_rel, &rel) {
             Ok(s) => s,
             Err(msg) => {
@@ -211,7 +211,7 @@ fn collect_context_files(
             Ok(r) => r.to_path_buf(),
             Err(_) => continue,
         };
-        let rel_str = rel_path.display().to_string();
+        let rel_str = format_rel_posix(&rel_path);
         let meta = match fs::symlink_metadata(&path) {
             Ok(m) => m,
             Err(_) => {
@@ -488,11 +488,12 @@ fn hex_val(b: u8) -> Option<u8> {
     }
 }
 
+fn format_rel_posix(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
+}
+
 fn display_rel(root: &Path, path: &Path) -> String {
-    path.strip_prefix(root)
-        .unwrap_or(path)
-        .display()
-        .to_string()
+    format_rel_posix(path.strip_prefix(root).unwrap_or(path))
 }
 
 #[cfg(test)]
