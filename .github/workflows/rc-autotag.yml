@@ -24,14 +24,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           fetch-depth: 0
 
       - id: tag
         name: Compute and push RC tag
-        uses: Milestones-Media-Group-LLC/gitops-public/actions/rc-autotag@b244152e4d4d0436af8060c956c6c5e6fa2186c5
+        uses: Milestones-Media-Group-LLC/gitops-public/actions/rc-autotag@a78097aff858bc4d077c6f91598c6580a1198997 # v0.3.0
         with:
           root: "."
           mode: "version-file"
