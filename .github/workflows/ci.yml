@@ -23,7 +23,7 @@ env:
 
 jobs:
   tree:
-    uses: Milestones-Media-Group-LLC/gitops-public/.github/workflows/brick-tree-gate.yml@b244152e4d4d0436af8060c956c6c5e6fa2186c5
+    uses: Milestones-Media-Group-LLC/gitops-public/.github/workflows/brick-tree-gate.yml@a78097aff858bc4d077c6f91598c6580a1198997 # v0.3.0
     with:
       name: lattice-ci-heavy
       enabled: ${{ vars.LAYERED_CI == 'true' }}
@@ -33,8 +33,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: rustfmt
       - name: cargo fmt --check
@@ -47,11 +47,11 @@ jobs:
     env:
       RUSTFLAGS: -D warnings
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: rustfmt
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: cargo test --workspace
         run: cargo test --workspace --locked
 
@@ -79,11 +79,11 @@ jobs:
     env:
       RUSTFLAGS: -D warnings
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: rustfmt
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: features-${{ matrix.feature }}
       - name: cargo test -p lattice-extract --no-default-features --features ${{ matrix.feature }}
@@ -96,11 +96,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: rustfmt
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: Assert L1 crates never depend on sibling L1 crates
         shell: bash
         run: |
@@ -146,7 +146,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Verify version sync and release helper self-tests
         shell: bash
         run: |
@@ -163,11 +163,11 @@ jobs:
     timeout-minutes: 15
     needs: test
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: rustfmt
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: Build release binary into bin/lattice
         run: |
           mkdir -p bin
@@ -179,7 +179,7 @@ jobs:
       - name: Build self knowledge graph
         run: ./bin/lattice build . --out .lattice --html --format json,markdown,html,obsidian,graphml,cypher,mermaid
       - name: Upload .lattice artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: lattice-self-graph
           path: .lattice
@@ -193,11 +193,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
       - name: Require all Tier 1 CI jobs to succeed
-        uses: Milestones-Media-Group-LLC/gitops-public/actions/ci-gate@b244152e4d4d0436af8060c956c6c5e6fa2186c5
+        uses: Milestones-Media-Group-LLC/gitops-public/actions/ci-gate@a78097aff858bc4d077c6f91598c6580a1198997 # v0.3.0
         with:
           results_json: ${{ toJSON(needs) }}
           allow_skipped: "true"
@@ -211,7 +211,7 @@ jobs:
        (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
     permissions:
       contents: write
-    uses: Milestones-Media-Group-LLC/gitops-public/.github/workflows/brick-tree-gate-record.yml@b244152e4d4d0436af8060c956c6c5e6fa2186c5
+    uses: Milestones-Media-Group-LLC/gitops-public/.github/workflows/brick-tree-gate-record.yml@a78097aff858bc4d077c6f91598c6580a1198997 # v0.3.0
     with:
       name: lattice-ci-heavy
       enabled: ${{ vars.LAYERED_CI == 'true' }}
